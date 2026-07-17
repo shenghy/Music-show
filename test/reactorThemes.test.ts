@@ -25,21 +25,34 @@ describe('reactor theme configuration', () => {
   });
 
   it('returns exact gradient endpoints', () => {
-    expect(mixThemeGradient(REACTOR_THEMES.violet, 0)).toBe(REACTOR_THEMES.violet.gradient[0]);
-    expect(mixThemeGradient(REACTOR_THEMES.violet, 1)).toBe(REACTOR_THEMES.violet.gradient[3]);
+    expect(mixThemeGradient('violet', 0)).toBe(REACTOR_THEMES.violet.gradient[0]);
+    expect(mixThemeGradient('violet', 1)).toBe(REACTOR_THEMES.violet.gradient[3]);
   });
 
   it('continuously interpolates RGB channels between adjacent stops', () => {
-    expect(mixThemeGradient(REACTOR_THEMES.violet, 1 / 6)).toBe(0x3b177c);
-    expect(mixThemeGradient(REACTOR_THEMES.violet, 1 / 2)).toBe(0x6a88e9);
-    expect(mixThemeGradient(REACTOR_THEMES.violet, 1 / 6)).not.toBe(REACTOR_THEMES.violet.gradient[0]);
-    expect(mixThemeGradient(REACTOR_THEMES.violet, 1 / 6)).not.toBe(REACTOR_THEMES.violet.gradient[1]);
+    expect(mixThemeGradient('violet', 1 / 6)).toBe(0x3b177c);
+    expect(mixThemeGradient('violet', 1 / 2)).toBe(0x6a88e9);
+    expect(mixThemeGradient('violet', 1 / 6)).not.toBe(REACTOR_THEMES.violet.gradient[0]);
+    expect(mixThemeGradient('violet', 1 / 6)).not.toBe(REACTOR_THEMES.violet.gradient[1]);
   });
 
-  it('clamps out-of-range amounts and treats NaN as the first stop', () => {
-    expect(mixThemeGradient(REACTOR_THEMES.abyss, -1)).toBe(REACTOR_THEMES.abyss.gradient[0]);
-    expect(mixThemeGradient(REACTOR_THEMES.abyss, 2)).toBe(REACTOR_THEMES.abyss.gradient[3]);
-    expect(mixThemeGradient(REACTOR_THEMES.abyss, Number.NaN)).toBe(REACTOR_THEMES.abyss.gradient[0]);
+  it('lands exactly on interior stops and remains continuous around them', () => {
+    const epsilon = 1e-7;
+
+    expect(mixThemeGradient('violet', 1 / 3)).toBe(REACTOR_THEMES.violet.gradient[1]);
+    expect(mixThemeGradient('violet', 2 / 3)).toBe(REACTOR_THEMES.violet.gradient[2]);
+    expect(mixThemeGradient('violet', 1 / 3 - epsilon)).toBe(REACTOR_THEMES.violet.gradient[1]);
+    expect(mixThemeGradient('violet', 1 / 3 + epsilon)).toBe(REACTOR_THEMES.violet.gradient[1]);
+    expect(mixThemeGradient('violet', 2 / 3 - epsilon)).toBe(REACTOR_THEMES.violet.gradient[2]);
+    expect(mixThemeGradient('violet', 2 / 3 + epsilon)).toBe(REACTOR_THEMES.violet.gradient[2]);
+  });
+
+  it('clamps finite and infinite amounts and treats NaN as the first stop', () => {
+    expect(mixThemeGradient('abyss', -1)).toBe(REACTOR_THEMES.abyss.gradient[0]);
+    expect(mixThemeGradient('abyss', 2)).toBe(REACTOR_THEMES.abyss.gradient[3]);
+    expect(mixThemeGradient('abyss', Number.NEGATIVE_INFINITY)).toBe(REACTOR_THEMES.abyss.gradient[0]);
+    expect(mixThemeGradient('abyss', Number.POSITIVE_INFINITY)).toBe(REACTOR_THEMES.abyss.gradient[3]);
+    expect(mixThemeGradient('abyss', Number.NaN)).toBe(REACTOR_THEMES.abyss.gradient[0]);
   });
 
   it('maps semantic scenes when automatic color direction is selected', () => {

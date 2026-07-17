@@ -52,13 +52,14 @@ export const REACTOR_THEMES: Record<ReactorTheme, ReactorThemeConfig> = {
   }
 };
 
-export function mixThemeGradient(theme: ReactorThemeConfig, amount: number): number {
+export function mixThemeGradient(theme: ReactorTheme, amount: number): number {
+  const gradient = REACTOR_THEMES[theme].gradient;
   const clampedAmount = Number.isNaN(amount) ? 0 : Math.min(1, Math.max(0, amount));
-  const scaledAmount = clampedAmount * (theme.gradient.length - 1);
-  const stopIndex = Math.min(Math.floor(scaledAmount), theme.gradient.length - 2);
+  const scaledAmount = clampedAmount * (gradient.length - 1);
+  const stopIndex = Math.min(Math.floor(scaledAmount), gradient.length - 2);
   const localAmount = scaledAmount - stopIndex;
-  const start = theme.gradient[stopIndex];
-  const end = theme.gradient[stopIndex + 1];
+  const start = gradient[stopIndex];
+  const end = gradient[stopIndex + 1];
 
   const mixChannel = (shift: number): number => {
     const startChannel = (start >> shift) & 0xff;
