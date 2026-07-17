@@ -74,6 +74,7 @@ describe('spherical terrain sampling', () => {
       expect(frame.u).toBeLessThan(1);
       expect(frame.v).toBeGreaterThan(0);
       expect(frame.v).toBeLessThan(1);
+      expect(frame.hotspotDistance).toBeCloseTo(frame.v * Math.PI, 12);
     }
   });
 
@@ -157,6 +158,62 @@ describe('spherical terrain sampling', () => {
     expect(target.height).toBeGreaterThan(0);
     expect(target.bassLift).toBeGreaterThan(0);
     expect(target.sparkle).toBeGreaterThan(0);
+  });
+
+  it('matches geometric sampling when using a precomputed north-pole hotspot distance', () => {
+    const frame = createSphereFrames(12, 30)[49];
+    const input = terrainInput({
+      u: frame.u,
+      v: frame.v,
+      normal: frame.normal,
+      hotspotNormal: undefined,
+      elapsed: 0.8,
+      bass: 0.9,
+      mid: 0.6,
+      treble: 0.7,
+      spectrum: [0.1, 0.4, 0.8, 0.2, 0.9]
+    });
+    const geometric = mapSphericalTerrainSample(input);
+    const target = { height: 0, bassLift: 0, midLift: 0, sparkle: 0 };
+    const precomputed = mapSphericalTerrainSample({
+      ...input,
+      normal: [Number.NaN, Number.NaN, Number.NaN],
+      precomputedHotspotDistance: frame.hotspotDistance
+    }, target);
+
+    expect(precomputed).toBe(target);
+    expect(precomputed.height).toBeCloseTo(geometric.height, 12);
+    expect(precomputed.bassLift).toBeCloseTo(geometric.bassLift, 12);
+    expect(precomputed.midLift).toBeCloseTo(geometric.midLift, 12);
+    expect(precomputed.sparkle).toBeCloseTo(geometric.sparkle, 12);
+  });
+
+  it('keeps precomputed periodic coordinates continuous across the longitude seam', () => {
+    const spectrum = Array.from({ length: 64 }, (_, index) => index / 63);
+    const seamStart = mapSphericalTerrainSample(terrainInput({
+      u: 0,
+      v: 0.5,
+      normal: [1, 0, 0],
+      hotspotNormal: undefined,
+      precomputedHotspotDistance: Math.PI / 2,
+      mid: 1,
+      treble: 1,
+      spectrum
+    }));
+    const seamEnd = mapSphericalTerrainSample(terrainInput({
+      u: 1,
+      v: 0.5,
+      normal: [1, 0, 0],
+      hotspotNormal: undefined,
+      precomputedHotspotDistance: Math.PI / 2,
+      mid: 1,
+      treble: 1,
+      spectrum
+    }));
+
+    expect(seamStart.midLift).toBeCloseTo(seamEnd.midLift, 12);
+    expect(seamStart.sparkle).toBeCloseTo(seamEnd.sparkle, 12);
+    expect(seamStart.height).toBeCloseTo(seamEnd.height, 12);
   });
 
   it('can disable bass ripples without removing the hotspot lift', () => {
@@ -315,5 +372,13 @@ describe('spherical terrain sampling', () => {
       expect(value).toBeLessThanOrEqual(3);
     }
     expect(sample.height).toBeLessThanOrEqual(3);
+  });
+
+  it('preserves the combined sensitivity range below 0.4', () => {
+    const input = terrainInput({ bass: 1, ripplesEnabled: false });
+    const minimum = mapSphericalTerrainSample({ ...input, sensitivity: 0.08 });
+    const previousFloor = mapSphericalTerrainSample({ ...input, sensitivity: 0.4 });
+
+    expect(previousFloor.height).toBeGreaterThan(minimum.height);
   });
 });

@@ -19,6 +19,7 @@ export type SphericalTerrainInput = {
   readonly motionSpeed: number;
   readonly ripplesEnabled: boolean;
   readonly hotspotNormal?: Vec3Tuple;
+  readonly precomputedHotspotDistance?: number;
 };
 
 export type SphereFrame = {
@@ -28,6 +29,7 @@ export type SphereFrame = {
   readonly bitangent: Vec3Tuple;
   readonly u: number;
   readonly v: number;
+  readonly hotspotDistance: number;
 };
 
 export type SphereCellDimensions = {
@@ -78,7 +80,8 @@ export function createSphereFrames(gridSize: number, radius: number): SphereFram
         tangent,
         bitangent,
         u,
-        v
+        v,
+        hotspotDistance: polarAngle
       });
     }
   }
@@ -119,28 +122,42 @@ export function mapSphericalTerrainSample(
   const u = finiteOr(input.u, 0);
   const v = finiteOr(input.v, 0);
   const elapsed = finiteOr(input.elapsed, 0);
-  const sensitivity = clamp(finiteOr(input.sensitivity, 1), 0.4, 2);
+  const sensitivity = clamp(finiteOr(input.sensitivity, 1), 0.08, 2.8);
   const responseRadius = clamp(finiteOr(input.responseRadius, 0.85), 0.3, 1.5);
   const motionSpeed = clamp(finiteOr(input.motionSpeed, 1), 0.25, 2);
   const bass = clamp(finiteOr(input.bass, 0), 0, 1);
   const mid = clamp(finiteOr(input.mid, 0), 0, 1);
   const treble = clamp(finiteOr(input.treble, 0), 0, 1);
-  const hotspotNormal = input.hotspotNormal ?? NORTH_POLE;
-  const distance = greatCircleDistance(input.normal, hotspotNormal);
-  const normalScale = Math.max(
-    Math.abs(input.normal[0]),
-    Math.abs(input.normal[1]),
-    Math.abs(input.normal[2])
-  );
-  const scaledX = normalScale > 0 && Number.isFinite(normalScale) ? input.normal[0] / normalScale : 1;
-  const scaledY = normalScale > 0 && Number.isFinite(normalScale) ? input.normal[1] / normalScale : 0;
-  const scaledZ = normalScale > 0 && Number.isFinite(normalScale) ? input.normal[2] / normalScale : 0;
-  const normalLength = Math.hypot(scaledX, scaledY, scaledZ) || 1;
-  const normalX = scaledX / normalLength;
-  const normalY = scaledY / normalLength;
-  const normalZ = scaledZ / normalLength;
-  const longitude = wrap01(Math.atan2(normalZ, normalX) / (Math.PI * 2));
-  const latitude = Math.acos(clamp(normalY, -1, 1)) / Math.PI;
+  const precomputedDistance = input.precomputedHotspotDistance;
+  const usePrecomputedFrame = input.hotspotNormal === undefined
+    && precomputedDistance !== undefined
+    && Number.isFinite(precomputedDistance)
+    && precomputedDistance >= 0
+    && precomputedDistance <= Math.PI;
+  const distance = usePrecomputedFrame
+    ? precomputedDistance
+    : greatCircleDistance(input.normal, input.hotspotNormal ?? NORTH_POLE);
+  let longitude: number;
+  let latitude: number;
+  if (usePrecomputedFrame) {
+    longitude = wrap01(u);
+    latitude = clamp(v, 0, 1);
+  } else {
+    const normalScale = Math.max(
+      Math.abs(input.normal[0]),
+      Math.abs(input.normal[1]),
+      Math.abs(input.normal[2])
+    );
+    const scaledX = normalScale > 0 && Number.isFinite(normalScale) ? input.normal[0] / normalScale : 1;
+    const scaledY = normalScale > 0 && Number.isFinite(normalScale) ? input.normal[1] / normalScale : 0;
+    const scaledZ = normalScale > 0 && Number.isFinite(normalScale) ? input.normal[2] / normalScale : 0;
+    const normalLength = Math.hypot(scaledX, scaledY, scaledZ) || 1;
+    const normalX = scaledX / normalLength;
+    const normalY = scaledY / normalLength;
+    const normalZ = scaledZ / normalLength;
+    longitude = wrap01(Math.atan2(normalZ, normalX) / (Math.PI * 2));
+    latitude = Math.acos(clamp(normalY, -1, 1)) / Math.PI;
+  }
 
   const hotspotWidth = 0.35 + responseRadius * 0.9;
   const bassEnvelope = Math.exp(-Math.pow(distance / hotspotWidth, 2));

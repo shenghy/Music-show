@@ -39,6 +39,24 @@ export type HorizonCameraRig = {
   lookAtY: number;
 };
 
+export function getPixelRatioCap(density: GridDensity, devicePixelRatio: number): number {
+  const cap: Record<GridDensity, number> = { low: 1, medium: 1.35, high: 1.7 };
+  const deviceRatio = Number.isFinite(devicePixelRatio) && devicePixelRatio > 0
+    ? devicePixelRatio
+    : 1;
+  return Math.min(deviceRatio, cap[density]);
+}
+
+export function lowerGridDensity(density: GridDensity): GridDensity {
+  if (density === 'high') {
+    return 'medium';
+  }
+  if (density === 'medium') {
+    return 'low';
+  }
+  return 'low';
+}
+
 export function getHorizonCameraRig(
   rotation: boolean,
   features: AudioFeatures,
@@ -101,6 +119,7 @@ export class ParticleDirector {
   private cellWidthsZ = new Float32Array();
   private orientations = new Float32Array();
   private gridSize = 0;
+  private effectiveDensity: GridDensity;
   private settings: AppSettings;
   private currentTheme: ReactorTheme;
   private readonly dummy = new THREE.Object3D();
@@ -134,12 +153,13 @@ export class ParticleDirector {
   private lastElapsed = 0;
   private frameAverageMs = 16.7;
   private frameCount = 0;
-  private pixelRatio = 1;
+  private pixelRatio = 0;
   private disposed = false;
 
   constructor({ mount, settings }: ParticleDirectorOptions) {
     this.mount = mount;
     this.settings = settings;
+    this.effectiveDensity = settings.gridDensity;
     this.currentTheme = resolveReactorTheme(settings.reactorTheme, settings.defaultTheme);
     this.renderer = new THREE.WebGLRenderer({
       alpha: false,
@@ -182,7 +202,7 @@ export class ParticleDirector {
 
     this.sparks = this.createSparks();
     this.scene.add(this.sparks);
-    this.rebuildTerrain(settings.gridDensity);
+    this.rebuildTerrain(this.effectiveDensity);
     this.applyTheme(this.currentTheme);
 
     this.mount.appendChild(this.renderer.domElement);
@@ -193,9 +213,15 @@ export class ParticleDirector {
 
   updateSettings(settings: AppSettings): void {
     const densityChanged = settings.gridDensity !== this.settings.gridDensity;
+    const sparksDisabled = this.settings.sparksEnabled && !settings.sparksEnabled;
     this.settings = settings;
+    if (sparksDisabled) {
+      this.clearSparks();
+    }
     if (densityChanged) {
-      this.rebuildTerrain(settings.gridDensity);
+      this.effectiveDensity = settings.gridDensity;
+      this.pixelRatio = Math.min(this.pixelRatio, this.targetPixelRatio());
+      this.rebuildTerrain(this.effectiveDensity);
       this.resize();
     }
   }
@@ -225,6 +251,7 @@ export class ParticleDirector {
       this.sampleInput.u = frame.u;
       this.sampleInput.v = frame.v;
       this.sampleInput.normal = frame.normal;
+      this.sampleInput.precomputedHotspotDistance = frame.hotspotDistance;
       mapSphericalTerrainSample(this.sampleInput, this.sample);
       const targetHeight = 0.24 + this.sample.height * 7.8 * this.settings.terrainHeight;
       const height = dampTerrainValue(this.heights[index] ?? 0.24, targetHeight, delta);
@@ -279,6 +306,7 @@ export class ParticleDirector {
     }
     this.disposed = true;
     this.resizeObserver.disconnect();
+    this.terrain.dispose();
     this.terrain.geometry.dispose();
     this.terrain.material.dispose();
     this.planetCore.geometry.dispose();
@@ -296,6 +324,7 @@ export class ParticleDirector {
   private rebuildTerrain(density: GridDensity): void {
     if (this.terrain) {
       this.scene.remove(this.terrain);
+      this.terrain.dispose();
       this.terrain.geometry.dispose();
       this.terrain.material.dispose();
     }
@@ -366,9 +395,6 @@ export class ParticleDirector {
   private updateSparks(features: AudioFeatures, delta: number, elapsed: number): void {
     this.sparks.visible = this.settings.sparksEnabled;
     if (!this.settings.sparksEnabled) {
-      this.sparkLife.fill(0);
-      this.sparkPositions.fill(-999);
-      (this.sparks.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
       return;
     }
     const emissions = features.trebleEnergy > 0.18
@@ -421,6 +447,13 @@ export class ParticleDirector {
     (this.sparks.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
   }
 
+  private clearSparks(): void {
+    this.sparks.visible = false;
+    this.sparkLife.fill(0);
+    this.sparkPositions.fill(-999);
+    (this.sparks.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+  }
+
   private selectSparkFrame(sparkIndex: number, elapsed: number): number {
     const count = this.frames.length;
     let selected = Math.floor(seeded(sparkIndex, Math.floor(elapsed * 8)) * count) % count;
@@ -463,6 +496,14 @@ export class ParticleDirector {
     if (this.frameAverageMs > 22 && this.pixelRatio > 0.75) {
       this.pixelRatio = Math.max(0.75, this.pixelRatio - 0.12);
       this.resize();
+    } else if (this.frameAverageMs > 22) {
+      const lowerDensity = lowerGridDensity(this.effectiveDensity);
+      if (lowerDensity !== this.effectiveDensity) {
+        this.effectiveDensity = lowerDensity;
+        this.pixelRatio = Math.min(this.pixelRatio, this.targetPixelRatio());
+        this.rebuildTerrain(this.effectiveDensity);
+        this.resize();
+      }
     } else if (this.frameAverageMs < 14 && this.pixelRatio < targetRatio) {
       this.pixelRatio = Math.min(targetRatio, this.pixelRatio + 0.08);
       this.resize();
@@ -470,14 +511,13 @@ export class ParticleDirector {
   }
 
   private targetPixelRatio(): number {
-    const cap: Record<GridDensity, number> = { low: 1, medium: 1.35, high: 1.7 };
-    return Math.min(window.devicePixelRatio || 1, cap[this.settings.gridDensity]);
+    return getPixelRatioCap(this.effectiveDensity, window.devicePixelRatio || 1);
   }
 
   private resize(): void {
     const width = this.mount.clientWidth || 1;
     const height = this.mount.clientHeight || 1;
-    if (this.pixelRatio === 1) {
+    if (this.pixelRatio <= 0) {
       this.pixelRatio = this.targetPixelRatio();
     }
     this.camera.aspect = width / height;

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { getHorizonCameraRig, writeSparkLaunch } from '../src/visual/ParticleDirector';
+import {
+  getHorizonCameraRig,
+  getPixelRatioCap,
+  lowerGridDensity,
+  writeSparkLaunch
+} from '../src/visual/ParticleDirector';
 import { createSphereFrames } from '../src/visual/sphericalTerrain';
 import type { AudioFeatures } from '../src/types';
 
@@ -59,5 +64,20 @@ describe('planetary spark launch', () => {
     expect(dotVelocity(frame.tangent)).toBeCloseTo(2, 5);
     expect(dotVelocity(frame.bitangent)).toBeCloseTo(-4, 5);
     expect(dotVelocity(frame.normal)).toBeCloseTo(7, 5);
+  });
+});
+
+describe('adaptive planet quality', () => {
+  it('caps device pixel ratio according to the effective grid density', () => {
+    expect(getPixelRatioCap('high', 3)).toBe(1.7);
+    expect(getPixelRatioCap('medium', 3)).toBe(1.35);
+    expect(getPixelRatioCap('low', 3)).toBeLessThanOrEqual(1);
+    expect(getPixelRatioCap('high', 1.25)).toBe(1.25);
+  });
+
+  it('lowers grid density one step and stops at low', () => {
+    expect(lowerGridDensity('high')).toBe('medium');
+    expect(lowerGridDensity('medium')).toBe('low');
+    expect(lowerGridDensity('low')).toBe('low');
   });
 });
