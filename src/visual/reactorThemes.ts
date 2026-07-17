@@ -61,13 +61,15 @@ export function mixThemeGradient(theme: ReactorTheme, amount: number): number {
   const start = gradient[stopIndex];
   const end = gradient[stopIndex + 1];
 
-  const mixChannel = (shift: number): number => {
-    const startChannel = (start >> shift) & 0xff;
-    const endChannel = (end >> shift) & 0xff;
-    return Math.round(startChannel + (endChannel - startChannel) * localAmount);
-  };
+  return (mixColorChannel(start, end, localAmount, 16) << 16)
+    | (mixColorChannel(start, end, localAmount, 8) << 8)
+    | mixColorChannel(start, end, localAmount, 0);
+}
 
-  return (mixChannel(16) << 16) | (mixChannel(8) << 8) | mixChannel(0);
+function mixColorChannel(start: number, end: number, amount: number, shift: number): number {
+  const startChannel = (start >> shift) & 0xff;
+  const endChannel = (end >> shift) & 0xff;
+  return Math.round(startChannel + (endChannel - startChannel) * amount);
 }
 
 export function resolveReactorTheme(selection: ReactorThemeSelection, semanticTheme: VisualTheme): ReactorTheme {

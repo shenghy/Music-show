@@ -1,6 +1,7 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
   createSphereFrames,
+  getSphereCellDimensions,
   greatCircleDistance,
   mapSphericalTerrainSample,
   type SphericalTerrainInput
@@ -89,6 +90,20 @@ describe('spherical terrain sampling', () => {
     }
   });
 
+  it('narrows longitude cells near the poles while keeping both dimensions positive', () => {
+    const gridSize = 56;
+    const frames = createSphereFrames(gridSize, 30);
+    const polar = getSphereCellDimensions(frames[0], gridSize, 30);
+    const equatorial = getSphereCellDimensions(frames[Math.floor(gridSize / 2) * gridSize], gridSize, 30);
+
+    expect(polar.x).toBeGreaterThan(0);
+    expect(polar.z).toBeGreaterThan(0);
+    expect(equatorial.x).toBeGreaterThan(0);
+    expect(equatorial.z).toBeGreaterThan(0);
+    expect(polar.x).toBeLessThan(equatorial.x * 0.1);
+    expect(polar.z).toBeCloseTo(equatorial.z, 12);
+  });
+
   it('rejects invalid grid sizes before sampling', () => {
     expect(() => createSphereFrames(0, 4)).toThrow(RangeError);
     expect(() => createSphereFrames(-2, 4)).toThrow(RangeError);
@@ -132,6 +147,16 @@ describe('spherical terrain sampling', () => {
 
     expect(hotspot.bassLift).toBeGreaterThan(farSide.bassLift);
     expect(hotspot.height).toBeGreaterThan(farSide.height);
+  });
+
+  it('writes into and returns a caller-provided sample target', () => {
+    const target = { height: -1, bassLift: -1, midLift: -1, sparkle: -1 };
+    const result = mapSphericalTerrainSample(terrainInput({ bass: 0.8, treble: 0.5 }), target);
+
+    expect(result).toBe(target);
+    expect(target.height).toBeGreaterThan(0);
+    expect(target.bassLift).toBeGreaterThan(0);
+    expect(target.sparkle).toBeGreaterThan(0);
   });
 
   it('can disable bass ripples without removing the hotspot lift', () => {

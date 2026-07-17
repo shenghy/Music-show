@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { getHorizonCameraRig } from '../src/visual/ParticleDirector';
+import { getHorizonCameraRig, writeSparkLaunch } from '../src/visual/ParticleDirector';
+import { createSphereFrames } from '../src/visual/sphericalTerrain';
 import type { AudioFeatures } from '../src/types';
 
 const activeFeatures: AudioFeatures = {
@@ -41,5 +42,22 @@ describe('planet horizon camera rig', () => {
 
     expect(Object.values(rig).every(Number.isFinite)).toBe(true);
     expect(rig.lookAtY).toBeGreaterThan(10);
+  });
+});
+
+describe('planetary spark launch', () => {
+  it('launches outside the terrain with tangent, bitangent, and outward velocity', () => {
+    const frame = createSphereFrames(8, 30)[21];
+    const positions = new Float32Array(6);
+    const velocities = new Float32Array(6);
+
+    writeSparkLaunch(frame, 3, 2, -4, 7, positions, velocities, 3);
+
+    expect(Math.hypot(positions[3], positions[4], positions[5])).toBeGreaterThan(33);
+    const dotVelocity = (axis: readonly number[]) =>
+      velocities[3] * axis[0] + velocities[4] * axis[1] + velocities[5] * axis[2];
+    expect(dotVelocity(frame.tangent)).toBeCloseTo(2, 5);
+    expect(dotVelocity(frame.bitangent)).toBeCloseTo(-4, 5);
+    expect(dotVelocity(frame.normal)).toBeCloseTo(7, 5);
   });
 });

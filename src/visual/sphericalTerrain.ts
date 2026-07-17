@@ -30,6 +30,14 @@ export type SphereFrame = {
   readonly v: number;
 };
 
+export type SphereCellDimensions = {
+  readonly x: number;
+  readonly z: number;
+};
+
+const SPHERE_CELL_GAP = 0.7;
+const NORTH_POLE: Vec3Tuple = [0, 1, 0];
+
 export function createSphereFrames(gridSize: number, radius: number): SphereFrame[] {
   if (!Number.isFinite(gridSize) || !Number.isInteger(gridSize) || gridSize <= 0) {
     throw new RangeError('gridSize must be a positive finite integer');
@@ -78,23 +86,36 @@ export function createSphereFrames(gridSize: number, radius: number): SphereFram
   return frames;
 }
 
-export function greatCircleDistance(left: Vec3Tuple, right: Vec3Tuple): number {
-  const leftUnit = normalizeDirection(left);
-  const rightUnit = normalizeDirection(right);
+export function getSphereCellDimensions(
+  frame: SphereFrame,
+  gridSize: number,
+  radius: number
+): SphereCellDimensions {
+  if (!Number.isFinite(gridSize) || !Number.isInteger(gridSize) || gridSize <= 0) {
+    throw new RangeError('gridSize must be a positive finite integer');
+  }
+  if (!Number.isFinite(radius) || radius <= 0) {
+    throw new RangeError('radius must be a positive finite number');
+  }
+  const polarAngle = Math.min(1 - Number.EPSILON, Math.max(Number.EPSILON, frame.v)) * Math.PI;
+  return {
+    x: Math.PI * 2 * radius / gridSize * Math.sin(polarAngle) * SPHERE_CELL_GAP,
+    z: Math.PI * radius / gridSize * SPHERE_CELL_GAP
+  };
+}
 
-  if (leftUnit === undefined || rightUnit === undefined) {
+export function greatCircleDistance(left: Vec3Tuple, right: Vec3Tuple): number {
+  const cosine = normalizedDot(left, right);
+  if (cosine === undefined) {
     return Math.PI;
   }
-
-  const cosine = (
-    leftUnit[0] * rightUnit[0]
-    + leftUnit[1] * rightUnit[1]
-    + leftUnit[2] * rightUnit[2]
-  );
   return Math.acos(clamp(cosine, -1, 1));
 }
 
-export function mapSphericalTerrainSample(input: SphericalTerrainInput): TerrainSample {
+export function mapSphericalTerrainSample(
+  input: SphericalTerrainInput,
+  target?: TerrainSample
+): TerrainSample {
   const u = finiteOr(input.u, 0);
   const v = finiteOr(input.v, 0);
   const elapsed = finiteOr(input.elapsed, 0);
@@ -104,9 +125,22 @@ export function mapSphericalTerrainSample(input: SphericalTerrainInput): Terrain
   const bass = clamp(finiteOr(input.bass, 0), 0, 1);
   const mid = clamp(finiteOr(input.mid, 0), 0, 1);
   const treble = clamp(finiteOr(input.treble, 0), 0, 1);
-  const hotspotNormal = input.hotspotNormal ?? [0, 1, 0];
+  const hotspotNormal = input.hotspotNormal ?? NORTH_POLE;
   const distance = greatCircleDistance(input.normal, hotspotNormal);
-  const coordinates = sphericalCoordinates(input.normal);
+  const normalScale = Math.max(
+    Math.abs(input.normal[0]),
+    Math.abs(input.normal[1]),
+    Math.abs(input.normal[2])
+  );
+  const scaledX = normalScale > 0 && Number.isFinite(normalScale) ? input.normal[0] / normalScale : 1;
+  const scaledY = normalScale > 0 && Number.isFinite(normalScale) ? input.normal[1] / normalScale : 0;
+  const scaledZ = normalScale > 0 && Number.isFinite(normalScale) ? input.normal[2] / normalScale : 0;
+  const normalLength = Math.hypot(scaledX, scaledY, scaledZ) || 1;
+  const normalX = scaledX / normalLength;
+  const normalY = scaledY / normalLength;
+  const normalZ = scaledZ / normalLength;
+  const longitude = wrap01(Math.atan2(normalZ, normalX) / (Math.PI * 2));
+  const latitude = Math.acos(clamp(normalY, -1, 1)) / Math.PI;
 
   const hotspotWidth = 0.35 + responseRadius * 0.9;
   const bassEnvelope = Math.exp(-Math.pow(distance / hotspotWidth, 2));
@@ -118,8 +152,8 @@ export function mapSphericalTerrainSample(input: SphericalTerrainInput): Terrain
       * (0.025 + 0.12 * (0.5 + 0.5 * Math.sin(ripplePhase)));
 
   const directionalCoordinate = 0.5 + 0.5 * Math.sin(
-    coordinates.longitude * Math.PI * 2
-    + coordinates.latitude * Math.PI * 0.65
+    longitude * Math.PI * 2
+    + latitude * Math.PI * 0.65
   );
   const midBandCenter = 0.18 + directionalCoordinate * 0.52;
   const midEnergy = finiteOr(
@@ -127,14 +161,14 @@ export function mapSphericalTerrainSample(input: SphericalTerrainInput): Terrain
     0
   );
   const ridgeWave = 0.5 + 0.5 * Math.sin(
-    coordinates.longitude * Math.PI * 6
-    + coordinates.latitude * Math.PI * 4
+    longitude * Math.PI * 6
+    + latitude * Math.PI * 4
     + elapsed * motionSpeed * 1.8
   );
   const midLift = mid * (0.1 + midEnergy * 0.9) * (0.25 + ridgeWave * 0.75);
 
   const sparkleEnergy = finiteOr(
-    sampleCircularFrequencyRange(input.spectrum, coordinates.longitude, 0.08),
+    sampleCircularFrequencyRange(input.spectrum, longitude, 0.08),
     0
   );
   const sparkle = clamp(treble * (0.12 + sparkleEnergy * 0.88), 0, 1);
@@ -143,37 +177,32 @@ export function mapSphericalTerrainSample(input: SphericalTerrainInput): Terrain
   );
   const height = breathing + (bassLift + midLift + ripple) * sensitivity;
 
-  return {
-    height: clamp(finiteOr(height, 0), 0, 3),
-    bassLift,
-    midLift,
-    sparkle
-  };
+  const result = target ?? { height: 0, bassLift: 0, midLift: 0, sparkle: 0 };
+  result.height = clamp(finiteOr(height, 0), 0, 3);
+  result.bassLift = bassLift;
+  result.midLift = midLift;
+  result.sparkle = sparkle;
+  return result;
 }
 
-function normalizeDirection(vector: Vec3Tuple): Vec3Tuple | undefined {
-  const scale = Math.max(Math.abs(vector[0]), Math.abs(vector[1]), Math.abs(vector[2]));
-  if (!Number.isFinite(scale) || scale === 0) {
+function normalizedDot(left: Vec3Tuple, right: Vec3Tuple): number | undefined {
+  const leftScale = Math.max(Math.abs(left[0]), Math.abs(left[1]), Math.abs(left[2]));
+  const rightScale = Math.max(Math.abs(right[0]), Math.abs(right[1]), Math.abs(right[2]));
+  if (!Number.isFinite(leftScale) || leftScale === 0 || !Number.isFinite(rightScale) || rightScale === 0) {
     return undefined;
   }
-
-  const scaled: Vec3Tuple = [vector[0] / scale, vector[1] / scale, vector[2] / scale];
-  const length = Math.hypot(scaled[0], scaled[1], scaled[2]);
-  if (!Number.isFinite(length) || length === 0) {
+  const leftX = left[0] / leftScale;
+  const leftY = left[1] / leftScale;
+  const leftZ = left[2] / leftScale;
+  const rightX = right[0] / rightScale;
+  const rightY = right[1] / rightScale;
+  const rightZ = right[2] / rightScale;
+  const leftLength = Math.hypot(leftX, leftY, leftZ);
+  const rightLength = Math.hypot(rightX, rightY, rightZ);
+  if (!Number.isFinite(leftLength) || leftLength === 0 || !Number.isFinite(rightLength) || rightLength === 0) {
     return undefined;
   }
-  return [scaled[0] / length, scaled[1] / length, scaled[2] / length];
-}
-
-function sphericalCoordinates(normal: Vec3Tuple): { longitude: number; latitude: number } {
-  const unit = normalizeDirection(normal);
-  if (unit === undefined) {
-    return { longitude: 0, latitude: 0.5 };
-  }
-  return {
-    longitude: wrap01(Math.atan2(unit[2], unit[0]) / (Math.PI * 2)),
-    latitude: Math.acos(clamp(unit[1], -1, 1)) / Math.PI
-  };
+  return (leftX * rightX + leftY * rightY + leftZ * rightZ) / (leftLength * rightLength);
 }
 
 function sampleCircularFrequencyRange(
