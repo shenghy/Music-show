@@ -65,6 +65,15 @@ describe('treble peak animation', () => {
     expect(expired.lift).toBe(0);
   });
 
+  it('reuses a caller-provided envelope target in the animation loop', () => {
+    const target = { alive: false, lift: 0, halo: 0, haloScale: 0 };
+    const result = sampleTreblePeakEnvelope(0.22, target);
+
+    expect(result).toBe(target);
+    expect(target.alive).toBe(true);
+    expect(target.halo).toBeGreaterThan(0);
+  });
+
   it('selects deterministic, unique, spatially separated weighted hotspots', () => {
     const weights = Float32Array.from({ length: 12 * 12 }, (_, index) => index / 143);
     const first = new Int32Array(4);
@@ -83,6 +92,18 @@ describe('treble peak animation', () => {
         expect(Math.hypot(rowDistance, columnDistance)).toBeGreaterThanOrEqual(2);
       }
     }
+  });
+
+  it('skips negative masked hotspots used by active peaks', () => {
+    const weights = new Float32Array(8 * 8);
+    weights.fill(-1);
+    weights[19] = 1;
+    const selected = new Int32Array(4);
+
+    const count = selectTreblePeakIndices(weights, 3, 8, 4, selected);
+
+    expect(count).toBe(1);
+    expect(selected[0]).toBe(19);
   });
 
   it('adds a smooth local lift without touching distant cells', () => {

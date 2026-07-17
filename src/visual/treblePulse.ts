@@ -11,10 +11,10 @@ export type TreblePulseDecision = {
 };
 
 export type TreblePeakEnvelope = {
-  readonly alive: boolean;
-  readonly lift: number;
-  readonly halo: number;
-  readonly haloScale: number;
+  alive: boolean;
+  lift: number;
+  halo: number;
+  haloScale: number;
 };
 
 const TREBLE_ENGAGE = 0.52;
@@ -67,11 +67,19 @@ export function advanceTreblePulse(
   return decision;
 }
 
-export function sampleTreblePeakEnvelope(age: number): TreblePeakEnvelope {
+export function sampleTreblePeakEnvelope(
+  age: number,
+  target?: TreblePeakEnvelope
+): TreblePeakEnvelope {
   const safeAge = Number.isFinite(age) && age > 0 ? age : 0;
   const totalDuration = TREBLE_ATTACK + TREBLE_HOLD + TREBLE_DECAY;
+  const result = target ?? { alive: false, lift: 0, halo: 0, haloScale: 0 };
   if (safeAge >= totalDuration) {
-    return { alive: false, lift: 0, halo: 0, haloScale: 0 };
+    result.alive = false;
+    result.lift = 0;
+    result.halo = 0;
+    result.haloScale = 0;
+    return result;
   }
 
   let lift: number;
@@ -87,15 +95,18 @@ export function sampleTreblePeakEnvelope(age: number): TreblePeakEnvelope {
 
   const haloAge = safeAge - TREBLE_ATTACK;
   if (haloAge < 0 || haloAge >= TREBLE_HALO_DURATION) {
-    return { alive: true, lift, halo: 0, haloScale: 0 };
+    result.alive = true;
+    result.lift = lift;
+    result.halo = 0;
+    result.haloScale = 0;
+    return result;
   }
   const haloProgress = haloAge / TREBLE_HALO_DURATION;
-  return {
-    alive: true,
-    lift,
-    halo: Math.sin(haloProgress * Math.PI),
-    haloScale: 0.4 + (1 - Math.pow(1 - haloProgress, 2)) * 2.8
-  };
+  result.alive = true;
+  result.lift = lift;
+  result.halo = Math.sin(haloProgress * Math.PI);
+  result.haloScale = 0.4 + (1 - Math.pow(1 - haloProgress, 2)) * 2.8;
+  return result;
 }
 
 export function selectTreblePeakIndices(
@@ -118,10 +129,14 @@ export function selectTreblePeakIndices(
     let bestIndex = -1;
     let bestScore = Number.NEGATIVE_INFINITY;
     for (let index = 0; index < cellCount; index += 1) {
+      const rawWeight = weights[index];
+      if (!Number.isFinite(rawWeight) || rawWeight < 0) {
+        continue;
+      }
       if (!isSeparated(index, target, selectedCount, gridSize, minimumDistance)) {
         continue;
       }
-      const weight = clampFinite(weights[index], 0, 1);
+      const weight = clampFinite(rawWeight, 0, 1);
       const score = weight + seeded(index, safeSeed + selectedCount * 101) * 0.18;
       if (score > bestScore) {
         bestIndex = index;

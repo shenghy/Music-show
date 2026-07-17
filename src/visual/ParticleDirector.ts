@@ -6,6 +6,15 @@ import type { AppSettings, AudioFeatures, GridDensity, ReactorTheme, SongInsight
 import { dampTerrainValue, type TerrainSample } from './reactorTerrain';
 import { mixThemeGradient, REACTOR_THEMES, resolveReactorTheme } from './reactorThemes';
 import {
+  advanceTreblePulse,
+  applyTreblePeakLift,
+  createTreblePulseState,
+  sampleTreblePeakEnvelope,
+  selectTreblePeakIndices,
+  type TreblePeakEnvelope,
+  type TreblePulseDecision
+} from './treblePulse';
+import {
   createHorizonPatchFrames,
   getHorizonPatchCellDimensions,
   getHorizonPatchGeometry,
@@ -28,6 +37,7 @@ const GRID_SIZES: Record<GridDensity, number> = {
 };
 
 const MAX_SPARKS = 360;
+const MAX_TREBLE_PEAKS = 16;
 const PLANET_RADIUS = 430;
 const PLANET_CENTER_Y = 2 - PLANET_RADIUS;
 const HORIZON_GEOMETRY = getHorizonPatchGeometry(PLANET_RADIUS);
@@ -46,6 +56,10 @@ export type HorizonCameraRig = {
 
 export function getPlanetSceneGeometry() {
   return { ...HORIZON_GEOMETRY, centerY: PLANET_CENTER_Y };
+}
+
+export function getTrebleHaloCapacity(): number {
+  return MAX_TREBLE_PEAKS;
 }
 
 export function getPixelRatioCap(density: GridDensity, devicePixelRatio: number): number {
@@ -163,10 +177,34 @@ export class ParticleDirector {
   private readonly sample: TerrainSample = { height: 0, bassLift: 0, midLift: 0, sparkle: 0 };
   private readonly resizeObserver: ResizeObserver;
   private readonly sparks: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>;
+  private readonly trebleHalos: THREE.InstancedMesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
   private readonly sparkPositions = new Float32Array(MAX_SPARKS * 3);
   private readonly sparkVelocities = new Float32Array(MAX_SPARKS * 3);
   private readonly sparkLife = new Float32Array(MAX_SPARKS);
+  private readonly treblePulseState = createTreblePulseState();
+  private readonly treblePulseDecision: TreblePulseDecision = {
+    state: this.treblePulseState,
+    trigger: false,
+    peakCount: 0
+  };
+  private readonly trebleEnvelope: TreblePeakEnvelope = {
+    alive: false,
+    lift: 0,
+    halo: 0,
+    haloScale: 0
+  };
+  private readonly treblePeakCenters = new Int32Array(MAX_TREBLE_PEAKS);
+  private readonly treblePeakStartTimes = new Float64Array(MAX_TREBLE_PEAKS);
+  private readonly treblePeakEnergies = new Float32Array(MAX_TREBLE_PEAKS);
+  private readonly selectedTreblePeaks = new Int32Array(4);
+  private treblePeakLift = new Float32Array();
+  private treblePeakWeights = new Float32Array();
+  private readonly haloDummy = new THREE.Object3D();
+  private readonly haloAxis = new THREE.Vector3(0, 0, 1);
+  private readonly haloNormal = new THREE.Vector3();
+  private readonly haloColor = new THREE.Color();
   private sparkCursor = 0;
+  private treblePeakCursor = 0;
   private lastElapsed = 0;
   private frameAverageMs = 16.7;
   private frameCount = 0;
@@ -231,8 +269,11 @@ export class ParticleDirector {
     this.planetGroup.add(this.planetCore, this.atmosphere);
     this.scene.add(this.planetGroup);
 
+    this.treblePeakCenters.fill(-1);
+    this.treblePeakStartTimes.fill(-1);
     this.sparks = this.createSparks();
-    this.planetGroup.add(this.sparks);
+    this.trebleHalos = this.createTrebleHalos();
+    this.planetGroup.add(this.sparks, this.trebleHalos);
     this.rebuildTerrain(this.effectiveDensity);
     this.applyTheme(this.currentTheme);
 
@@ -248,6 +289,7 @@ export class ParticleDirector {
     this.settings = settings;
     if (sparksDisabled) {
       this.clearSparks();
+      this.clearTreblePeaks();
     }
     if (densityChanged) {
       this.effectiveDensity = settings.gridDensity;
@@ -277,6 +319,7 @@ export class ParticleDirector {
     this.sampleInput.responseRadius = this.settings.responseRadius;
     this.sampleInput.motionSpeed = this.settings.motionSpeed;
     this.sampleInput.ripplesEnabled = this.settings.ripplesEnabled;
+    this.updateTreblePeaks(features, elapsedTime);
     for (let index = 0; index < this.frames.length; index += 1) {
       const frame = this.frames[index];
       this.sampleInput.u = frame.u;
@@ -290,7 +333,8 @@ export class ParticleDirector {
       const mapBase = 0.1 + land * 1.15 + coast * 0.52 - oceanDepth * 0.04;
       const audioWeight = 0.24 + land * 0.82 + coast * 0.28;
       const targetHeight = mapBase
-        + this.sample.height * 6.4 * this.settings.terrainHeight * audioWeight;
+        + this.sample.height * 6.4 * this.settings.terrainHeight * audioWeight
+        + this.treblePeakLift[index];
       const height = dampTerrainValue(this.heights[index] ?? 0.24, targetHeight, delta);
       this.heights[index] = height;
       this.sparkleWeights[index] = clampFinite(
@@ -328,6 +372,7 @@ export class ParticleDirector {
     if (this.terrain.instanceColor) {
       this.terrain.instanceColor.needsUpdate = true;
     }
+    this.updateTrebleHalos(elapsedTime);
     this.updateSparks(features, delta, elapsedTime);
 
     const rig = getHorizonCameraRig(this.settings.cameraRotation, features, elapsedTime);
@@ -360,6 +405,8 @@ export class ParticleDirector {
     this.atmosphere.material.dispose();
     this.sparks.geometry.dispose();
     this.sparks.material.dispose();
+    this.trebleHalos.geometry.dispose();
+    this.trebleHalos.material.dispose();
     this.bloomPass.dispose();
     this.composer.dispose();
     this.renderer.dispose();
@@ -379,6 +426,8 @@ export class ParticleDirector {
     this.heights = new Float32Array(count);
     this.heights.fill(0.24);
     this.sparkleWeights = new Float32Array(count);
+    this.treblePeakLift = new Float32Array(count);
+    this.treblePeakWeights = new Float32Array(count);
     this.landWeights = new Float32Array(count);
     this.coastWeights = new Float32Array(count);
     this.oceanDepthWeights = new Float32Array(count);
@@ -429,6 +478,160 @@ export class ParticleDirector {
       this.terrain.setColorAt(index, this.color);
     }
     this.planetGroup.add(this.terrain);
+    this.clearTreblePeaks();
+  }
+
+  private createTrebleHalos(): THREE.InstancedMesh<THREE.RingGeometry, THREE.MeshBasicMaterial> {
+    const geometry = new THREE.RingGeometry(0.72, 1, 48);
+    const material = new THREE.MeshBasicMaterial({
+      blending: THREE.AdditiveBlending,
+      color: 0xffffff,
+      depthWrite: false,
+      opacity: 0.94,
+      side: THREE.DoubleSide,
+      transparent: true,
+      vertexColors: true
+    });
+    const halos = new THREE.InstancedMesh(geometry, material, MAX_TREBLE_PEAKS);
+    halos.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    halos.count = 0;
+    halos.frustumCulled = false;
+    halos.visible = false;
+    return halos;
+  }
+
+  private updateTreblePeaks(features: AudioFeatures, elapsed: number): void {
+    this.treblePeakLift.fill(0);
+    for (let slot = 0; slot < MAX_TREBLE_PEAKS; slot += 1) {
+      const startTime = this.treblePeakStartTimes[slot];
+      if (startTime < 0) {
+        continue;
+      }
+      if (elapsed < startTime) {
+        this.retireTreblePeak(slot);
+        continue;
+      }
+      sampleTreblePeakEnvelope(elapsed - startTime, this.trebleEnvelope);
+      if (!this.trebleEnvelope.alive) {
+        this.retireTreblePeak(slot);
+        continue;
+      }
+      applyTreblePeakLift(
+        this.treblePeakLift,
+        this.gridSize,
+        this.treblePeakCenters[slot],
+        this.trebleEnvelope.lift,
+        7 + this.treblePeakEnergies[slot] * 3
+      );
+    }
+
+    const decision = advanceTreblePulse(
+      this.treblePulseState,
+      features.trebleEnergy,
+      elapsed,
+      this.settings.sparksEnabled,
+      this.treblePulseDecision
+    );
+    if (!decision.trigger) {
+      return;
+    }
+
+    for (let index = 0; index < this.frames.length; index += 1) {
+      this.treblePeakWeights[index] = clampFinite(
+        this.sparkleWeights[index] * 0.55
+          + this.coastWeights[index] * 0.3
+          + Math.min(1, this.heights[index] / 9) * 0.15,
+        0,
+        1
+      );
+    }
+    for (let slot = 0; slot < MAX_TREBLE_PEAKS; slot += 1) {
+      const center = this.treblePeakCenters[slot];
+      if (this.treblePeakStartTimes[slot] >= 0 && center >= 0 && center < this.treblePeakWeights.length) {
+        this.treblePeakWeights[center] = -1;
+      }
+    }
+    const selectedCount = selectTreblePeakIndices(
+      this.treblePeakWeights,
+      decision.peakCount,
+      this.gridSize,
+      decision.state.pulseIndex,
+      this.selectedTreblePeaks
+    );
+    for (let selected = 0; selected < selectedCount; selected += 1) {
+      const slot = this.treblePeakCursor;
+      this.treblePeakCursor = (this.treblePeakCursor + 1) % MAX_TREBLE_PEAKS;
+      this.treblePeakCenters[slot] = this.selectedTreblePeaks[selected];
+      this.treblePeakStartTimes[slot] = elapsed;
+      this.treblePeakEnergies[slot] = clampFinite(features.trebleEnergy, 0, 1);
+    }
+  }
+
+  private updateTrebleHalos(elapsed: number): void {
+    if (!this.settings.sparksEnabled) {
+      this.trebleHalos.count = 0;
+      this.trebleHalos.visible = false;
+      return;
+    }
+    let haloCount = 0;
+    const haloHex = REACTOR_THEMES[this.currentTheme].aurora;
+    for (let slot = 0; slot < MAX_TREBLE_PEAKS; slot += 1) {
+      const startTime = this.treblePeakStartTimes[slot];
+      if (startTime < 0 || elapsed < startTime) {
+        continue;
+      }
+      sampleTreblePeakEnvelope(elapsed - startTime, this.trebleEnvelope);
+      if (!this.trebleEnvelope.alive || this.trebleEnvelope.halo <= 0) {
+        continue;
+      }
+      const center = this.treblePeakCenters[slot];
+      const frame = this.frames[center];
+      if (!frame) {
+        continue;
+      }
+      const height = this.heights[center] ?? 0;
+      const surfaceDistance = SURFACE_OFFSET + height + 0.08;
+      this.haloDummy.position.set(
+        frame.position[0] + frame.normal[0] * surfaceDistance,
+        frame.position[1] + frame.normal[1] * surfaceDistance,
+        frame.position[2] + frame.normal[2] * surfaceDistance
+      );
+      this.haloNormal.fromArray(frame.normal);
+      this.haloDummy.quaternion.setFromUnitVectors(this.haloAxis, this.haloNormal);
+      this.haloDummy.scale.setScalar(this.trebleEnvelope.haloScale);
+      this.haloDummy.updateMatrix();
+      this.trebleHalos.setMatrixAt(haloCount, this.haloDummy.matrix);
+      this.haloColor.setHex(haloHex).multiplyScalar(this.trebleEnvelope.halo);
+      this.trebleHalos.setColorAt(haloCount, this.haloColor);
+      haloCount += 1;
+    }
+    this.trebleHalos.count = haloCount;
+    this.trebleHalos.visible = haloCount > 0;
+    if (haloCount > 0) {
+      this.trebleHalos.instanceMatrix.needsUpdate = true;
+      if (this.trebleHalos.instanceColor) {
+        this.trebleHalos.instanceColor.needsUpdate = true;
+      }
+    }
+  }
+
+  private clearTreblePeaks(): void {
+    this.treblePulseState.active = false;
+    this.treblePulseState.lastTriggerAt = 0;
+    this.treblePulseState.pulseIndex = 0;
+    this.treblePeakCenters.fill(-1);
+    this.treblePeakStartTimes.fill(-1);
+    this.treblePeakEnergies.fill(0);
+    this.treblePeakLift.fill(0);
+    this.treblePeakCursor = 0;
+    this.trebleHalos.count = 0;
+    this.trebleHalos.visible = false;
+  }
+
+  private retireTreblePeak(slot: number): void {
+    this.treblePeakCenters[slot] = -1;
+    this.treblePeakStartTimes[slot] = -1;
+    this.treblePeakEnergies[slot] = 0;
   }
 
   private createSparks(): THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial> {

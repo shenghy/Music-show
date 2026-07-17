@@ -4,6 +4,7 @@ import {
   getHorizonCameraRig,
   getPlanetSceneGeometry,
   getPixelRatioCap,
+  getTrebleHaloCapacity,
   lowerGridDensity,
   writeSparkLaunch
 } from '../src/visual/ParticleDirector';
@@ -29,6 +30,10 @@ const quietFeatures: AudioFeatures = {
 };
 
 describe('planet horizon camera rig', () => {
+  it('uses a fixed halo pool large enough for overlapping peak pulses', () => {
+    expect(getTrebleHaloCapacity()).toBe(16);
+  });
+
   it('uses the approved large-radius shallow horizon geometry', () => {
     const geometry = getPlanetSceneGeometry();
 
