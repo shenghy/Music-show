@@ -214,6 +214,23 @@ describe('spherical terrain sampling', () => {
     expect(poleA.midLift).toBeCloseTo(poleB.midLift, 12);
   });
 
+  it('keeps mid lift continuous on adjacent normals across the longitude seam', () => {
+    const epsilon = 1e-6;
+    const spectrum = Array.from({ length: 64 }, (_, index) => index / 63);
+    const positiveSide = mapSphericalTerrainSample(terrainInput({
+      normal: [1, 0, epsilon],
+      mid: 1,
+      spectrum
+    }));
+    const negativeSide = mapSphericalTerrainSample(terrainInput({
+      normal: [1, 0, -epsilon],
+      mid: 1,
+      spectrum
+    }));
+
+    expect(Math.abs(positiveSide.midLift - negativeSide.midLift)).toBeLessThan(1e-4);
+  });
+
   it('uses the spectrum local to the surface direction for sparkle', () => {
     const localSpectrum = Array.from({ length: 32 }, (_, index) =>
       index >= 23 && index <= 25 ? 1 : 0

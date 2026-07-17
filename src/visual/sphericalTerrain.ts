@@ -117,8 +117,9 @@ export function mapSphericalTerrainSample(input: SphericalTerrainInput): Terrain
     : bass * Math.exp(-distance * 0.55)
       * (0.025 + 0.12 * (0.5 + 0.5 * Math.sin(ripplePhase)));
 
-  const directionalCoordinate = wrap01(
-    coordinates.longitude * 0.72 + coordinates.latitude * 0.28
+  const directionalCoordinate = 0.5 + 0.5 * Math.sin(
+    coordinates.longitude * Math.PI * 2
+    + coordinates.latitude * Math.PI * 0.65
   );
   const midBandCenter = 0.18 + directionalCoordinate * 0.52;
   const midEnergy = finiteOr(
