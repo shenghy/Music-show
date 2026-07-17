@@ -1,0 +1,36 @@
+import { describe, expect, it } from 'vitest';
+import {
+  STAGE_DUST_CAPACITY,
+  STAGE_LIGHT_COUNT,
+  STAGE_LIGHT_STRIDE,
+  createStageDustSeed,
+  writeStageLightRig
+} from '../src/visual/stageDust';
+
+describe('stage dust rig', () => {
+  it('defines seven invisible lights and a dense dust field', () => {
+    expect(STAGE_LIGHT_COUNT).toBe(7);
+    expect(STAGE_DUST_CAPACITY).toBeGreaterThanOrEqual(1000);
+  });
+
+  it('creates deterministic reusable particle seeds', () => {
+    const target = new Float32Array(4);
+    expect(createStageDustSeed(17, target)).toBe(target);
+    expect(Array.from(target)).toEqual(Array.from(createStageDustSeed(17)));
+    expect(Array.from(target).every((value) => value >= 0 && value <= 1)).toBe(true);
+  });
+
+  it('writes finite normalized light directions and reacts to tempo', () => {
+    const fast = writeStageLightRig(2, 0.3, new Float32Array(STAGE_LIGHT_COUNT * STAGE_LIGHT_STRIDE));
+    const slow = writeStageLightRig(2, 1, new Float32Array(STAGE_LIGHT_COUNT * STAGE_LIGHT_STRIDE));
+    expect(fast).not.toEqual(slow);
+    for (let i = 0; i < STAGE_LIGHT_COUNT; i += 1) {
+      const o = i * STAGE_LIGHT_STRIDE;
+      expect(Math.hypot(fast[o + 3], fast[o + 4], fast[o + 5])).toBeCloseTo(1, 4);
+      expect(fast[o + 9]).toBeGreaterThan(0.8);
+      expect(fast[o + 9]).toBeLessThan(1);
+      expect(fast[o + 10]).toBeGreaterThanOrEqual(0);
+    }
+    expect(Array.from(fast).every(Number.isFinite)).toBe(true);
+  });
+});
