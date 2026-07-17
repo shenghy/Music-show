@@ -1,15 +1,22 @@
-export type Vec3Tuple = [number, number, number];
+export type Vec3Tuple = readonly [number, number, number];
 
 export type SphereFrame = {
-  position: Vec3Tuple;
-  normal: Vec3Tuple;
-  tangent: Vec3Tuple;
-  bitangent: Vec3Tuple;
-  u: number;
-  v: number;
+  readonly position: Vec3Tuple;
+  readonly normal: Vec3Tuple;
+  readonly tangent: Vec3Tuple;
+  readonly bitangent: Vec3Tuple;
+  readonly u: number;
+  readonly v: number;
 };
 
 export function createSphereFrames(gridSize: number, radius: number): SphereFrame[] {
+  if (!Number.isFinite(gridSize) || !Number.isInteger(gridSize) || gridSize <= 0) {
+    throw new RangeError('gridSize must be a positive finite integer');
+  }
+  if (!Number.isFinite(radius) || radius <= 0) {
+    throw new RangeError('radius must be a positive finite number');
+  }
+
   const frames: SphereFrame[] = [];
 
   for (let latitudeIndex = 0; latitudeIndex < gridSize; latitudeIndex += 1) {
