@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  getGridSizeForDensity,
   getHorizonCameraRig,
   getPixelRatioCap,
   lowerGridDensity,
@@ -27,6 +28,12 @@ const quietFeatures: AudioFeatures = {
 };
 
 describe('planet horizon camera rig', () => {
+  it('uses a dense column field at every quality level', () => {
+    expect(getGridSizeForDensity('low')).toBe(48);
+    expect(getGridSizeForDensity('medium')).toBe(72);
+    expect(getGridSizeForDensity('high')).toBe(96);
+  });
+
   it('zooms toward the horizon on a beat', () => {
     expect(getHorizonCameraRig(false, activeFeatures, 4).radius)
       .toBeLessThan(getHorizonCameraRig(false, quietFeatures, 4).radius);
@@ -46,7 +53,9 @@ describe('planet horizon camera rig', () => {
     const rig = getHorizonCameraRig(true, activeFeatures, Number.POSITIVE_INFINITY);
 
     expect(Object.values(rig).every(Number.isFinite)).toBe(true);
-    expect(rig.lookAtY).toBeGreaterThan(10);
+    expect(rig.radius).toBeGreaterThan(40);
+    expect(rig.height).toBeLessThan(30);
+    expect(rig.lookAtY).toBeLessThan(10);
   });
 });
 

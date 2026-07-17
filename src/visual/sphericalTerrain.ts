@@ -37,8 +37,16 @@ export type SphereCellDimensions = {
   readonly z: number;
 };
 
+export type PlanetBiome = {
+  readonly land: number;
+  readonly coast: number;
+  readonly oceanDepth: number;
+};
+
 const SPHERE_CELL_GAP = 0.7;
 const NORTH_POLE: Vec3Tuple = [0, 1, 0];
+const HORIZON_AZIMUTH_START = Math.PI / 6;
+const HORIZON_AZIMUTH_SPAN = Math.PI * 2 / 3;
 
 export function createSphereFrames(gridSize: number, radius: number): SphereFrame[] {
   if (!Number.isFinite(gridSize) || !Number.isInteger(gridSize) || gridSize <= 0) {
@@ -89,6 +97,81 @@ export function createSphereFrames(gridSize: number, radius: number): SphereFram
   return frames;
 }
 
+/** Samples an upper spherical patch whose visible crop reads as one globe arc. */
+export function createHorizonPatchFrames(gridSize: number, radius: number): SphereFrame[] {
+  validateSphereArguments(gridSize, radius);
+  const frames: SphereFrame[] = [];
+  const polarSpan = Math.PI / 2;
+
+  for (let latitudeIndex = 0; latitudeIndex < gridSize; latitudeIndex += 1) {
+    const polarAngle = (latitudeIndex + 0.5) / gridSize * polarSpan;
+    const v = polarAngle / Math.PI;
+    const sinPolar = Math.sin(polarAngle);
+    const cosPolar = Math.cos(polarAngle);
+
+    for (let longitudeIndex = 0; longitudeIndex < gridSize; longitudeIndex += 1) {
+      const azimuth = HORIZON_AZIMUTH_START
+        + (longitudeIndex + 0.5) / gridSize * HORIZON_AZIMUTH_SPAN;
+      const u = azimuth / (Math.PI * 2);
+      const sinAzimuth = Math.sin(azimuth);
+      const cosAzimuth = Math.cos(azimuth);
+      const normal: Vec3Tuple = [
+        sinPolar * cosAzimuth,
+        cosPolar,
+        sinPolar * sinAzimuth
+      ];
+      frames.push({
+        position: [normal[0] * radius, normal[1] * radius, normal[2] * radius],
+        normal,
+        tangent: [-sinAzimuth, 0, cosAzimuth],
+        bitangent: [cosPolar * cosAzimuth, -sinPolar, cosPolar * sinAzimuth],
+        u,
+        v,
+        hotspotDistance: polarAngle
+      });
+    }
+  }
+  return frames;
+}
+
+export function getHorizonPatchCellDimensions(
+  frame: SphereFrame,
+  gridSize: number,
+  radius: number
+): SphereCellDimensions {
+  validateSphereArguments(gridSize, radius);
+  const polarAngle = clamp(frame.v, Number.EPSILON, 0.5 - Number.EPSILON) * Math.PI;
+  const angularStep = HORIZON_AZIMUTH_SPAN / gridSize;
+  const gap = 0.78;
+  return {
+    x: Math.max(radius * angularStep * 0.06, radius * angularStep * Math.sin(polarAngle) * gap),
+    z: radius * Math.PI / 2 / gridSize * gap
+  };
+}
+
+/** Deterministic multi-frequency field used as an original, map-like biome mask. */
+export function sampleProceduralEarth(normal: Vec3Tuple): PlanetBiome {
+  const x = finiteOr(normal[0], 0);
+  const y = finiteOr(normal[1], 0);
+  const z = finiteOr(normal[2], 0);
+  const continentA = gaussian2(x, z, -0.28, 0.58, 0.2, 0.24);
+  const continentB = gaussian2(x, z, 0.3, 0.76, 0.25, 0.19);
+  const continentC = gaussian2(x, z, 0.06, 0.3, 0.14, 0.15);
+  const inlandSea = gaussian2(x, z, 0.18, 0.63, 0.1, 0.1);
+  const field =
+    continentA * 0.72
+    + continentB * 0.64
+    + continentC * 0.48
+    - inlandSea * 0.5
+    + Math.sin(x * 11.2 + z * 6.8 + y * 2.2) * 0.11
+    + Math.cos(z * 15.3 - x * 7.6) * 0.07
+    - 0.34;
+  const land = smoothstep(-0.09, 0.13, field);
+  const coast = 1 - smoothstep(0.018, 0.12, Math.abs(field));
+  const oceanDepth = (1 - land) * smoothstep(0, 0.34, -field);
+  return { land, coast, oceanDepth };
+}
+
 export function getSphereCellDimensions(
   frame: SphereFrame,
   gridSize: number,
@@ -105,6 +188,15 @@ export function getSphereCellDimensions(
     x: Math.PI * 2 * radius / gridSize * Math.sin(polarAngle) * SPHERE_CELL_GAP,
     z: Math.PI * radius / gridSize * SPHERE_CELL_GAP
   };
+}
+
+function validateSphereArguments(gridSize: number, radius: number): void {
+  if (!Number.isFinite(gridSize) || !Number.isInteger(gridSize) || gridSize <= 0) {
+    throw new RangeError('gridSize must be a positive finite integer');
+  }
+  if (!Number.isFinite(radius) || radius <= 0) {
+    throw new RangeError('radius must be a positive finite number');
+  }
 }
 
 export function greatCircleDistance(left: Vec3Tuple, right: Vec3Tuple): number {
@@ -265,4 +357,22 @@ function wrap01(value: number): number {
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
+}
+
+function smoothstep(edge0: number, edge1: number, value: number): number {
+  const t = clamp((value - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+function gaussian2(
+  x: number,
+  z: number,
+  centerX: number,
+  centerZ: number,
+  radiusX: number,
+  radiusZ: number
+): number {
+  const dx = (x - centerX) / radiusX;
+  const dz = (z - centerZ) / radiusZ;
+  return Math.exp(-(dx * dx + dz * dz) * 0.5);
 }

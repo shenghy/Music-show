@@ -1,9 +1,12 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
+  createHorizonPatchFrames,
   createSphereFrames,
+  getHorizonPatchCellDimensions,
   getSphereCellDimensions,
   greatCircleDistance,
   mapSphericalTerrainSample,
+  sampleProceduralEarth,
   type SphericalTerrainInput
 } from '../src/visual/sphericalTerrain';
 
@@ -38,6 +41,48 @@ const terrainInput = (
 });
 
 describe('spherical terrain sampling', () => {
+  it('creates only a deterministic upper horizon patch', () => {
+    const frames = createHorizonPatchFrames(12, 60);
+
+    expect(frames).toHaveLength(144);
+    expect(createHorizonPatchFrames(12, 60)).toEqual(frames);
+    for (const frame of frames) {
+      expect(length(frame.position)).toBeCloseTo(60, 10);
+      expect(frame.normal[1]).toBeGreaterThan(0);
+      expect(frame.u).toBeGreaterThan(1 / 12);
+      expect(frame.u).toBeLessThan(5 / 12);
+      expect(frame.v).toBeGreaterThan(0);
+      expect(frame.v).toBeLessThan(0.5);
+    }
+  });
+
+  it('generates deterministic land, ocean, and bright coastline regions', () => {
+    const biomes = createHorizonPatchFrames(48, 60).map((frame) =>
+      sampleProceduralEarth(frame.normal)
+    );
+
+    expect(sampleProceduralEarth([0.25, 0.9, 0.35]))
+      .toEqual(sampleProceduralEarth([0.25, 0.9, 0.35]));
+    expect(biomes.some((biome) => biome.land < 0.15)).toBe(true);
+    expect(biomes.some((biome) => biome.land > 0.85)).toBe(true);
+    expect(biomes.some((biome) => biome.coast > 0.7)).toBe(true);
+    for (const biome of biomes) {
+      expect(Object.values(biome).every(Number.isFinite)).toBe(true);
+      expect(Object.values(biome).every((value) => value >= 0 && value <= 1)).toBe(true);
+    }
+  });
+
+  it('keeps horizon-patch cells positive and narrows them toward the pole', () => {
+    const frames = createHorizonPatchFrames(48, 60);
+    const polar = getHorizonPatchCellDimensions(frames[0], 48, 60);
+    const lowerLatitude = getHorizonPatchCellDimensions(frames.at(-1)!, 48, 60);
+
+    expect(polar.x).toBeGreaterThan(0);
+    expect(polar.z).toBeGreaterThan(0);
+    expect(lowerLatitude.x).toBeGreaterThan(polar.x);
+    expect(lowerLatitude.z).toBeCloseTo(polar.z, 12);
+  });
+
   it('requires every spherical terrain control except the hotspot normal', () => {
     expectTypeOf<Pick<
       SphericalTerrainInput,

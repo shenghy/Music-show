@@ -6,9 +6,10 @@ import type { AppSettings, AudioFeatures, GridDensity, ReactorTheme, SongInsight
 import { dampTerrainValue, type TerrainSample } from './reactorTerrain';
 import { mixThemeGradient, REACTOR_THEMES, resolveReactorTheme } from './reactorThemes';
 import {
-  createSphereFrames,
-  getSphereCellDimensions,
+  createHorizonPatchFrames,
+  getHorizonPatchCellDimensions,
   mapSphericalTerrainSample,
+  sampleProceduralEarth,
   type SphereFrame,
   type SphericalTerrainInput
 } from './sphericalTerrain';
@@ -19,13 +20,14 @@ type ParticleDirectorOptions = {
 };
 
 const GRID_SIZES: Record<GridDensity, number> = {
-  low: 28,
-  medium: 42,
-  high: 56
+  low: 48,
+  medium: 72,
+  high: 96
 };
 
 const MAX_SPARKS = 360;
-const PLANET_RADIUS = 30;
+const PLANET_RADIUS = 60;
+const PLANET_CENTER_Y = -58;
 const SURFACE_OFFSET = 0.035;
 
 type MutableSphericalTerrainInput = {
@@ -57,6 +59,10 @@ export function lowerGridDensity(density: GridDensity): GridDensity {
   return 'low';
 }
 
+export function getGridSizeForDensity(density: GridDensity): number {
+  return GRID_SIZES[density];
+}
+
 export function getHorizonCameraRig(
   rotation: boolean,
   features: AudioFeatures,
@@ -67,10 +73,10 @@ export function getHorizonCameraRig(
   const bass = clampFinite(features.bassEnergy, 0, 1);
   const volume = clampFinite(features.volume, 0, 1);
   return {
-    azimuth: rotation ? safeElapsed * 0.032 : 0,
-    radius: 51 - beat * 4.8,
-    height: 34 + bass * 4.5,
-    lookAtY: 15 + volume * 2.4
+    azimuth: rotation ? Math.sin(safeElapsed * 0.08) * 0.12 : 0,
+    radius: 65 - beat * 4.4,
+    height: 25 + bass * 3.4,
+    lookAtY: 1 + volume * 1.4
   };
 }
 
@@ -109,12 +115,16 @@ export class ParticleDirector {
   private readonly ambientLight = new THREE.HemisphereLight(0x8ab6ff, 0x09020c, 0.42);
   private readonly coreLight = new THREE.PointLight(0x9f45ff, 8, 105, 1.7);
   private readonly rimLight = new THREE.DirectionalLight(0x246dff, 1.2);
+  private readonly planetGroup = new THREE.Group();
   private readonly planetCore: THREE.Mesh<THREE.SphereGeometry, THREE.MeshStandardMaterial>;
   private readonly atmosphere: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>;
   private terrain!: THREE.InstancedMesh<THREE.BoxGeometry, THREE.MeshStandardMaterial>;
   private frames: SphereFrame[] = [];
   private heights = new Float32Array();
   private sparkleWeights = new Float32Array();
+  private landWeights = new Float32Array();
+  private coastWeights = new Float32Array();
+  private oceanDepthWeights = new Float32Array();
   private cellWidthsX = new Float32Array();
   private cellWidthsZ = new Float32Array();
   private orientations = new Float32Array();
@@ -177,15 +187,23 @@ export class ParticleDirector {
     this.composer.addPass(renderPass);
     this.composer.addPass(this.bloomPass);
 
-    this.camera.position.set(0, 34, 51);
-    this.camera.lookAt(0, 15, 0);
+    this.camera.position.set(0, 25, 65);
+    this.camera.lookAt(0, 1, 0);
     this.scene.fog = new THREE.FogExp2(0x08041a, 0.011);
     this.scene.add(this.ambientLight, this.coreLight, this.rimLight);
-    this.coreLight.position.set(0, 24, 8);
+    this.coreLight.position.set(0, 14, 20);
     this.rimLight.position.set(-34, 38, 28);
 
     this.planetCore = new THREE.Mesh(
-      new THREE.SphereGeometry(PLANET_RADIUS - 0.42, 64, 32),
+      new THREE.SphereGeometry(
+        PLANET_RADIUS - 0.42,
+        64,
+        32,
+        Math.PI / 6,
+        Math.PI * 2 / 3,
+        0,
+        Math.PI / 2
+      ),
       new THREE.MeshStandardMaterial({
         color: 0x05030a,
         emissive: 0x090414,
@@ -195,13 +213,23 @@ export class ParticleDirector {
       })
     );
     this.atmosphere = new THREE.Mesh(
-      new THREE.SphereGeometry(PLANET_RADIUS + 1.25, 64, 32),
+      new THREE.SphereGeometry(
+        PLANET_RADIUS + 1.25,
+        64,
+        32,
+        Math.PI / 6,
+        Math.PI * 2 / 3,
+        0,
+        Math.PI / 2
+      ),
       createAtmosphereMaterial()
     );
-    this.scene.add(this.planetCore, this.atmosphere);
+    this.planetGroup.position.y = PLANET_CENTER_Y;
+    this.planetGroup.add(this.planetCore, this.atmosphere);
+    this.scene.add(this.planetGroup);
 
     this.sparks = this.createSparks();
-    this.scene.add(this.sparks);
+    this.planetGroup.add(this.sparks);
     this.rebuildTerrain(this.effectiveDensity);
     this.applyTheme(this.currentTheme);
 
@@ -253,10 +281,20 @@ export class ParticleDirector {
       this.sampleInput.normal = frame.normal;
       this.sampleInput.precomputedHotspotDistance = frame.hotspotDistance;
       mapSphericalTerrainSample(this.sampleInput, this.sample);
-      const targetHeight = 0.24 + this.sample.height * 7.8 * this.settings.terrainHeight;
+      const land = this.landWeights[index];
+      const coast = this.coastWeights[index];
+      const oceanDepth = this.oceanDepthWeights[index];
+      const mapBase = 0.1 + land * 1.15 + coast * 0.52 - oceanDepth * 0.04;
+      const audioWeight = 0.24 + land * 0.82 + coast * 0.28;
+      const targetHeight = mapBase
+        + this.sample.height * 6.4 * this.settings.terrainHeight * audioWeight;
       const height = dampTerrainValue(this.heights[index] ?? 0.24, targetHeight, delta);
       this.heights[index] = height;
-      this.sparkleWeights[index] = this.sample.sparkle;
+      this.sparkleWeights[index] = clampFinite(
+        this.sample.sparkle * (0.12 + land * 0.46 + coast * 1.05),
+        0,
+        1
+      );
 
       this.dummy.position.set(
         frame.position[0] + frame.normal[0] * SURFACE_OFFSET,
@@ -268,10 +306,14 @@ export class ParticleDirector {
       this.dummy.updateMatrix();
       this.terrain.setMatrixAt(index, this.dummy.matrix);
 
-      const latitudeGlow = 1 - Math.abs(frame.normal[1]);
       const heightGlow = Math.min(1, height / 9);
       const colorAmount = clampFinite(
-        0.08 + latitudeGlow * 0.22 + heightGlow * 0.48 + this.sample.sparkle * 0.42,
+        0.025
+          + land * 0.4
+          + coast * 0.48
+          - oceanDepth * 0.02
+          + heightGlow * 0.29
+          + this.sparkleWeights[index] * 0.32,
         0,
         1
       );
@@ -323,17 +365,20 @@ export class ParticleDirector {
 
   private rebuildTerrain(density: GridDensity): void {
     if (this.terrain) {
-      this.scene.remove(this.terrain);
+      this.planetGroup.remove(this.terrain);
       this.terrain.dispose();
       this.terrain.geometry.dispose();
       this.terrain.material.dispose();
     }
-    this.gridSize = GRID_SIZES[density];
-    this.frames = createSphereFrames(this.gridSize, PLANET_RADIUS);
+    this.gridSize = getGridSizeForDensity(density);
+    this.frames = createHorizonPatchFrames(this.gridSize, PLANET_RADIUS);
     const count = this.frames.length;
     this.heights = new Float32Array(count);
     this.heights.fill(0.24);
     this.sparkleWeights = new Float32Array(count);
+    this.landWeights = new Float32Array(count);
+    this.coastWeights = new Float32Array(count);
+    this.oceanDepthWeights = new Float32Array(count);
     this.cellWidthsX = new Float32Array(count);
     this.cellWidthsZ = new Float32Array(count);
     this.orientations = new Float32Array(count * 4);
@@ -351,7 +396,11 @@ export class ParticleDirector {
     this.terrain.frustumCulled = false;
     for (let index = 0; index < count; index += 1) {
       const frame = this.frames[index];
-      const dimensions = getSphereCellDimensions(frame, this.gridSize, PLANET_RADIUS);
+      const dimensions = getHorizonPatchCellDimensions(frame, this.gridSize, PLANET_RADIUS);
+      const biome = sampleProceduralEarth(frame.normal);
+      this.landWeights[index] = biome.land;
+      this.coastWeights[index] = biome.coast;
+      this.oceanDepthWeights[index] = biome.oceanDepth;
       this.cellWidthsX[index] = dimensions.x;
       this.cellWidthsZ[index] = dimensions.z;
       this.tangent.fromArray(frame.tangent);
@@ -368,10 +417,13 @@ export class ParticleDirector {
       this.dummy.scale.set(this.cellWidthsX[index], this.heights[index], this.cellWidthsZ[index]);
       this.dummy.updateMatrix();
       this.terrain.setMatrixAt(index, this.dummy.matrix);
-      this.color.setHex(mixThemeGradient(this.currentTheme, 0.08));
+      this.color.setHex(mixThemeGradient(
+        this.currentTheme,
+        0.025 + biome.land * 0.4 + biome.coast * 0.48
+      ));
       this.terrain.setColorAt(index, this.color);
     }
-    this.scene.add(this.terrain);
+    this.planetGroup.add(this.terrain);
   }
 
   private createSparks(): THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial> {
