@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   advanceBassImpact,
   createBassImpactState,
+  sampleBassGridWave,
   sampleBassImpactEnvelope,
   selectBassImpactIndex,
   selectBassImpactPalette
@@ -75,6 +76,38 @@ describe('bass impact animation', () => {
     expect(sampleBassImpactEnvelope(0.32, target)).toBe(target);
     expect(target.alive).toBe(true);
     expect(target.ringOpacity).toBeGreaterThan(0);
+  });
+});
+
+describe('bass grid wave sampling', () => {
+  it('forms a leading primary wave and a delayed secondary wave', () => {
+    const primary = sampleBassGridWave(15, 100, 0.5, 1);
+    const secondary = sampleBassGridWave(11.7, 100, 0.5, 1);
+
+    expect(primary.primary).toBeGreaterThan(0.8);
+    expect(primary.primary).toBeGreaterThan(primary.secondary);
+    expect(secondary.secondary).toBeGreaterThan(0.8);
+    expect(secondary.secondary).toBeGreaterThan(secondary.primary);
+    expect(primary.lift).toBeGreaterThan(0);
+    expect(secondary.lift).toBeGreaterThan(0);
+  });
+
+  it('leaves distant cells untouched and sanitizes invalid values', () => {
+    const distant = sampleBassGridWave(44, 100, 0.5, 1);
+    const invalid = sampleBassGridWave(Number.NaN, 0, Number.POSITIVE_INFINITY, Number.NaN);
+
+    expect(distant).toEqual({ lift: 0, primary: 0, secondary: 0 });
+    expect(Object.values(invalid).every(Number.isFinite)).toBe(true);
+    expect(Object.values(invalid).every((value) => value >= 0 && value <= 1)).toBe(true);
+  });
+
+  it('reuses a caller-provided wave sample target', () => {
+    const target = { lift: 0, primary: 0, secondary: 0 };
+    const result = sampleBassGridWave(15, 100, 0.5, 0.75, target);
+
+    expect(result).toBe(target);
+    expect(target.lift).toBeGreaterThan(0);
+    expect(target.lift).toBeLessThanOrEqual(1);
   });
 });
 

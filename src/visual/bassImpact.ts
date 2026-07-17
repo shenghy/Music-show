@@ -27,6 +27,12 @@ export type BassImpactPalette = {
   ring: number;
 };
 
+export type BassGridWaveSample = {
+  lift: number;
+  primary: number;
+  secondary: number;
+};
+
 const IMPACT_PALETTES: readonly BassImpactPalette[] = [
   { start: 0x35d8ff, end: 0x8b3dff, ring: 0xb684ff },
   { start: 0xff8a24, end: 0x7c2dff, ring: 0xffc05c },
@@ -119,6 +125,41 @@ export function sampleBassImpactEnvelope(
   return result;
 }
 
+export function sampleBassGridWave(
+  distance: number,
+  gridSize: number,
+  ringProgress: number,
+  intensity: number,
+  target?: BassGridWaveSample
+): BassGridWaveSample {
+  const result = target ?? { lift: 0, primary: 0, secondary: 0 };
+  result.lift = 0;
+  result.primary = 0;
+  result.secondary = 0;
+
+  if (!Number.isFinite(distance) || distance < 0 || !Number.isFinite(gridSize) || gridSize <= 0) {
+    return result;
+  }
+  const progress = clampFinite(ringProgress, 0, 1);
+  const strength = clampFinite(intensity, 0, 1);
+  if (strength <= 0) {
+    return result;
+  }
+  const band = Math.max(1.6, gridSize * 0.018);
+  const primaryRadius = progress * gridSize * 0.3;
+  const secondaryProgress = clampFinite((progress - 0.09) / 0.91, 0, 1);
+  const secondaryRadius = secondaryProgress * gridSize * 0.26;
+  const primary = bandInfluence(distance, primaryRadius, band) * strength;
+  const secondary = secondaryProgress > 0
+    ? bandInfluence(distance, secondaryRadius, band * 1.08) * strength
+    : 0;
+
+  result.primary = primary;
+  result.secondary = secondary;
+  result.lift = Math.max(primary, secondary * 0.72);
+  return result;
+}
+
 export function selectBassImpactPalette(theme: ReactorTheme, pulseIndex: number): BassImpactPalette {
   const safePulse = Number.isFinite(pulseIndex) ? Math.max(0, Math.floor(pulseIndex) - 1) : 0;
   const offset = THEME_PALETTE_OFFSETS[theme] ?? 0;
@@ -197,6 +238,10 @@ function isFarFromExcluded(
     }
   }
   return true;
+}
+
+function bandInfluence(distance: number, radius: number, band: number): number {
+  return 1 - clampFinite(Math.abs(distance - radius) / band, 0, 1);
 }
 
 function seeded(index: number, salt: number): number {
