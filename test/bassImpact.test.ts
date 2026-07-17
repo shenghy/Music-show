@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   advanceBassImpact,
   createBassImpactState,
-  sampleBassImpactEnvelope
+  sampleBassImpactEnvelope,
+  selectBassImpactIndex,
+  selectBassImpactPalette
 } from '../src/visual/bassImpact';
 
 describe('bass impact gate', () => {
@@ -75,5 +77,47 @@ describe('bass impact animation', () => {
     expect(sampleBassImpactEnvelope(0.32, target)).toBe(target);
     expect(target.alive).toBe(true);
     expect(target.ringOpacity).toBeGreaterThan(0);
+  });
+});
+
+describe('bass impact art direction', () => {
+  it('returns deterministic two-color gradients and rotates pairs across pulses', () => {
+    const first = selectBassImpactPalette('abyss', 1);
+    const repeated = selectBassImpactPalette('abyss', 1);
+    const next = selectBassImpactPalette('abyss', 2);
+
+    expect(first).toEqual(repeated);
+    expect(first.start).not.toBe(first.end);
+    expect(first.ring).not.toBe(first.start);
+    expect(next).not.toEqual(first);
+    expect(selectBassImpactPalette('violet', 1)).not.toEqual(first);
+    expect(selectBassImpactPalette('magma', 1)).not.toEqual(first);
+  });
+
+  it('selects a positive weighted cell deterministically', () => {
+    const weights = new Float32Array(8 * 8);
+    weights[10] = 0.35;
+    weights[42] = 1;
+
+    const selected = selectBassImpactIndex(weights, 8, 12, new Int32Array(0), 3);
+
+    expect(selected).toBe(selectBassImpactIndex(weights, 8, 12, new Int32Array(0), 3));
+    expect(weights[selected]).toBeGreaterThan(0);
+  });
+
+  it('respects active exclusions and minimum grid distance when alternatives exist', () => {
+    const weights = new Float32Array(10 * 10);
+    weights[55] = 1;
+    weights[11] = 0.82;
+    weights[88] = 0.74;
+    const active = Int32Array.from([55, -1, -1]);
+
+    const selected = selectBassImpactIndex(weights, 10, 4, active, 4);
+    const rowDistance = Math.abs(Math.floor(selected / 10) - 5);
+    const columnDistance = Math.abs(selected % 10 - 5);
+
+    expect(selected).not.toBe(55);
+    expect(Math.hypot(rowDistance, columnDistance)).toBeGreaterThanOrEqual(4);
+    expect(weights[selected]).toBeGreaterThan(0);
   });
 });

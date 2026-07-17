@@ -1,3 +1,5 @@
+import type { ReactorTheme } from '../types';
+
 export type BassImpactState = {
   armed: boolean;
   lastTriggerAt: number;
@@ -23,6 +25,19 @@ export type BassImpactPalette = {
   start: number;
   end: number;
   ring: number;
+};
+
+const IMPACT_PALETTES: readonly BassImpactPalette[] = [
+  { start: 0x35d8ff, end: 0x8b3dff, ring: 0xb684ff },
+  { start: 0xff8a24, end: 0x7c2dff, ring: 0xffc05c },
+  { start: 0x20f5c7, end: 0x78e8ff, ring: 0xc4fff4 },
+  { start: 0xff3dae, end: 0xffd447, ring: 0xff8bdc }
+];
+
+const THEME_PALETTE_OFFSETS: Record<ReactorTheme, number> = {
+  violet: 0,
+  abyss: 2,
+  magma: 1
 };
 
 const ENGAGE = 0.5;
@@ -101,6 +116,42 @@ export function sampleBassImpactEnvelope(
   return result;
 }
 
+export function selectBassImpactPalette(theme: ReactorTheme, pulseIndex: number): BassImpactPalette {
+  const safePulse = Number.isFinite(pulseIndex) ? Math.max(0, Math.floor(pulseIndex) - 1) : 0;
+  const offset = THEME_PALETTE_OFFSETS[theme] ?? 0;
+  return IMPACT_PALETTES[(safePulse + offset) % IMPACT_PALETTES.length];
+}
+
+export function selectBassImpactIndex(
+  weights: ArrayLike<number>,
+  gridSize: number,
+  seed: number,
+  excluded: ArrayLike<number>,
+  minimumDistance: number
+): number {
+  if (!Number.isInteger(gridSize) || gridSize <= 0) {
+    return -1;
+  }
+  const count = Math.min(weights.length, gridSize * gridSize);
+  const safeSeed = Number.isFinite(seed) ? seed : 0;
+  const safeDistance = Math.max(0, Number.isFinite(minimumDistance) ? minimumDistance : 0);
+  let bestIndex = -1;
+  let bestScore = Number.NEGATIVE_INFINITY;
+
+  for (let index = 0; index < count; index += 1) {
+    const weight = weights[index];
+    if (!Number.isFinite(weight) || weight <= 0 || !isFarFromExcluded(index, excluded, gridSize, safeDistance)) {
+      continue;
+    }
+    const score = clampFinite(weight, 0, 1) + seeded(index, safeSeed) * 0.14;
+    if (score > bestScore) {
+      bestIndex = index;
+      bestScore = score;
+    }
+  }
+  return bestIndex;
+}
+
 function emptyEnvelope(): BassImpactEnvelope {
   return {
     alive: false,
@@ -121,6 +172,33 @@ function resetEnvelope(target: BassImpactEnvelope): void {
   target.ringProgress = 0;
   target.ringOpacity = 0;
   target.surfaceWave = 0;
+}
+
+function isFarFromExcluded(
+  index: number,
+  excluded: ArrayLike<number>,
+  gridSize: number,
+  minimumDistance: number
+): boolean {
+  const row = Math.floor(index / gridSize);
+  const column = index % gridSize;
+  for (let offset = 0; offset < excluded.length; offset += 1) {
+    const other = excluded[offset];
+    if (!Number.isInteger(other) || other < 0) {
+      continue;
+    }
+    const otherRow = Math.floor(other / gridSize);
+    const otherColumn = other % gridSize;
+    if (Math.hypot(row - otherRow, column - otherColumn) < minimumDistance) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function seeded(index: number, salt: number): number {
+  const value = Math.sin((index + 1) * 12.9898 + salt * 78.233) * 43758.5453;
+  return value - Math.floor(value);
 }
 
 function clampFinite(value: number, min: number, max: number): number {
