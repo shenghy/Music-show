@@ -8,6 +8,9 @@ export type ReactorThemeConfig = {
   spark: number;
   light: number;
   bloom: number;
+  readonly gradient: readonly [number, number, number, number];
+  readonly atmosphere: number;
+  readonly aurora: number;
 };
 
 export const REACTOR_THEMES: Record<ReactorTheme, ReactorThemeConfig> = {
@@ -18,7 +21,10 @@ export const REACTOR_THEMES: Record<ReactorTheme, ReactorThemeConfig> = {
     core: 0xb84cff,
     spark: 0xeee1ff,
     light: 0x8e3dff,
-    bloom: 0.92
+    bloom: 0.92,
+    gradient: [0x08051f, 0x6d28d9, 0x67e8f9, 0xf8fbff],
+    atmosphere: 0x322060,
+    aurora: 0x72f1e8
   },
   abyss: {
     background: 0x01080e,
@@ -27,7 +33,10 @@ export const REACTOR_THEMES: Record<ReactorTheme, ReactorThemeConfig> = {
     core: 0x00b8ff,
     spark: 0xcdf8ff,
     light: 0x147dff,
-    bloom: 0.76
+    bloom: 0.76,
+    gradient: [0x020b24, 0x1455d9, 0x06b6d4, 0xf2fdff],
+    atmosphere: 0x063968,
+    aurora: 0x22d3ee
   },
   magma: {
     background: 0x0b0201,
@@ -36,9 +45,29 @@ export const REACTOR_THEMES: Record<ReactorTheme, ReactorThemeConfig> = {
     core: 0xff3b12,
     spark: 0xffe2a6,
     light: 0xff2400,
-    bloom: 1.05
+    bloom: 1.05,
+    gradient: [0x26030d, 0xdc2626, 0xf59e0b, 0xfff3cf],
+    atmosphere: 0x54100e,
+    aurora: 0xffb14e
   }
 };
+
+export function mixThemeGradient(theme: ReactorThemeConfig, amount: number): number {
+  const clampedAmount = Number.isNaN(amount) ? 0 : Math.min(1, Math.max(0, amount));
+  const scaledAmount = clampedAmount * (theme.gradient.length - 1);
+  const stopIndex = Math.min(Math.floor(scaledAmount), theme.gradient.length - 2);
+  const localAmount = scaledAmount - stopIndex;
+  const start = theme.gradient[stopIndex];
+  const end = theme.gradient[stopIndex + 1];
+
+  const mixChannel = (shift: number): number => {
+    const startChannel = (start >> shift) & 0xff;
+    const endChannel = (end >> shift) & 0xff;
+    return Math.round(startChannel + (endChannel - startChannel) * localAmount);
+  };
+
+  return (mixChannel(16) << 16) | (mixChannel(8) << 8) | mixChannel(0);
+}
 
 export function resolveReactorTheme(selection: ReactorThemeSelection, semanticTheme: VisualTheme): ReactorTheme {
   if (selection !== 'auto') {
