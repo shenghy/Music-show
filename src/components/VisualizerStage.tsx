@@ -90,7 +90,7 @@ function themeTitle(theme: SongInsight['theme']): string {
     love_duet: '双声共振',
     landscape: '地脉流动',
     city: '霓虹反应堆',
-    abstract: '声音地形'
+    abstract: '声音星球'
   };
   return labels[theme];
 }
