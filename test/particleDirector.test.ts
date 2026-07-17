@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   getGridSizeForDensity,
   getHorizonCameraRig,
+  getPlanetSceneGeometry,
   getPixelRatioCap,
   lowerGridDensity,
   writeSparkLaunch
@@ -28,6 +29,15 @@ const quietFeatures: AudioFeatures = {
 };
 
 describe('planet horizon camera rig', () => {
+  it('uses the approved large-radius shallow horizon geometry', () => {
+    const geometry = getPlanetSceneGeometry();
+
+    expect(geometry.radius).toBe(430);
+    expect(geometry.centerY).toBeCloseTo(-428, 8);
+    expect(geometry.azimuthSpan).toBeLessThan(0.3);
+    expect(geometry.polarSpan).toBeLessThan(0.25);
+  });
+
   it('uses a dense column field at every quality level', () => {
     expect(getGridSizeForDensity('low')).toBe(48);
     expect(getGridSizeForDensity('medium')).toBe(72);
@@ -53,9 +63,9 @@ describe('planet horizon camera rig', () => {
     const rig = getHorizonCameraRig(true, activeFeatures, Number.POSITIVE_INFINITY);
 
     expect(Object.values(rig).every(Number.isFinite)).toBe(true);
-    expect(rig.radius).toBeGreaterThan(40);
+    expect(rig.radius).toBeGreaterThan(60);
     expect(rig.height).toBeLessThan(30);
-    expect(rig.lookAtY).toBeLessThan(10);
+    expect(rig.lookAtY).toBeLessThan(5);
   });
 });
 

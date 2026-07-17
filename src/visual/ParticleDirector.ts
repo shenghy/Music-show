@@ -8,6 +8,8 @@ import { mixThemeGradient, REACTOR_THEMES, resolveReactorTheme } from './reactor
 import {
   createHorizonPatchFrames,
   getHorizonPatchCellDimensions,
+  getHorizonPatchGeometry,
+  mapHorizonCoordinatesToNormal,
   mapSphericalTerrainSample,
   sampleProceduralEarth,
   type SphereFrame,
@@ -26,8 +28,9 @@ const GRID_SIZES: Record<GridDensity, number> = {
 };
 
 const MAX_SPARKS = 360;
-const PLANET_RADIUS = 60;
-const PLANET_CENTER_Y = -58;
+const PLANET_RADIUS = 430;
+const PLANET_CENTER_Y = 2 - PLANET_RADIUS;
+const HORIZON_GEOMETRY = getHorizonPatchGeometry(PLANET_RADIUS);
 const SURFACE_OFFSET = 0.035;
 
 type MutableSphericalTerrainInput = {
@@ -40,6 +43,10 @@ export type HorizonCameraRig = {
   height: number;
   lookAtY: number;
 };
+
+export function getPlanetSceneGeometry() {
+  return { ...HORIZON_GEOMETRY, centerY: PLANET_CENTER_Y };
+}
 
 export function getPixelRatioCap(density: GridDensity, devicePixelRatio: number): number {
   const cap: Record<GridDensity, number> = { low: 1, medium: 1.35, high: 1.7 };
@@ -74,8 +81,8 @@ export function getHorizonCameraRig(
   const volume = clampFinite(features.volume, 0, 1);
   return {
     azimuth: rotation ? Math.sin(safeElapsed * 0.08) * 0.12 : 0,
-    radius: 65 - beat * 4.4,
-    height: 25 + bass * 3.4,
+    radius: 76 - beat * 4.8,
+    height: 23 + bass * 3.4,
     lookAtY: 1 + volume * 1.4
   };
 }
@@ -116,8 +123,8 @@ export class ParticleDirector {
   private readonly coreLight = new THREE.PointLight(0x9f45ff, 8, 105, 1.7);
   private readonly rimLight = new THREE.DirectionalLight(0x246dff, 1.2);
   private readonly planetGroup = new THREE.Group();
-  private readonly planetCore: THREE.Mesh<THREE.SphereGeometry, THREE.MeshStandardMaterial>;
-  private readonly atmosphere: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>;
+  private readonly planetCore: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+  private readonly atmosphere: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private terrain!: THREE.InstancedMesh<THREE.BoxGeometry, THREE.MeshStandardMaterial>;
   private frames: SphereFrame[] = [];
   private heights = new Float32Array();
@@ -187,7 +194,7 @@ export class ParticleDirector {
     this.composer.addPass(renderPass);
     this.composer.addPass(this.bloomPass);
 
-    this.camera.position.set(0, 25, 65);
+    this.camera.position.set(0, 23, 76);
     this.camera.lookAt(0, 1, 0);
     this.scene.fog = new THREE.FogExp2(0x08041a, 0.011);
     this.scene.add(this.ambientLight, this.coreLight, this.rimLight);
@@ -195,14 +202,12 @@ export class ParticleDirector {
     this.rimLight.position.set(-34, 38, 28);
 
     this.planetCore = new THREE.Mesh(
-      new THREE.SphereGeometry(
+      createCurvedPatchGeometry(
         PLANET_RADIUS - 0.42,
+        HORIZON_GEOMETRY.surfaceWidth,
+        HORIZON_GEOMETRY.surfaceDepth,
         64,
-        32,
-        Math.PI / 6,
-        Math.PI * 2 / 3,
-        0,
-        Math.PI / 2
+        48
       ),
       new THREE.MeshStandardMaterial({
         color: 0x05030a,
@@ -213,14 +218,12 @@ export class ParticleDirector {
       })
     );
     this.atmosphere = new THREE.Mesh(
-      new THREE.SphereGeometry(
+      createCurvedPatchGeometry(
         PLANET_RADIUS + 1.25,
+        HORIZON_GEOMETRY.surfaceWidth,
+        HORIZON_GEOMETRY.surfaceDepth,
         64,
-        32,
-        Math.PI / 6,
-        Math.PI * 2 / 3,
-        0,
-        Math.PI / 2
+        48
       ),
       createAtmosphereMaterial()
     );
@@ -397,7 +400,9 @@ export class ParticleDirector {
     for (let index = 0; index < count; index += 1) {
       const frame = this.frames[index];
       const dimensions = getHorizonPatchCellDimensions(frame, this.gridSize, PLANET_RADIUS);
-      const biome = sampleProceduralEarth(frame.normal);
+      const biome = sampleProceduralEarth(
+        mapHorizonCoordinatesToNormal(frame.u, frame.v)
+      );
       this.landWeights[index] = biome.land;
       this.coastWeights[index] = biome.coast;
       this.oceanDepthWeights[index] = biome.oceanDepth;
@@ -579,6 +584,26 @@ export class ParticleDirector {
     this.composer.setPixelRatio(this.pixelRatio);
     this.composer.setSize(width, height);
   }
+}
+
+function createCurvedPatchGeometry(
+  radius: number,
+  width: number,
+  depth: number,
+  widthSegments: number,
+  depthSegments: number
+): THREE.BufferGeometry {
+  const geometry = new THREE.PlaneGeometry(width, depth, widthSegments, depthSegments);
+  geometry.rotateX(-Math.PI / 2);
+  const positions = geometry.getAttribute('position') as THREE.BufferAttribute;
+  for (let index = 0; index < positions.count; index += 1) {
+    const x = positions.getX(index);
+    const z = positions.getZ(index);
+    positions.setY(index, Math.sqrt(Math.max(0, radius * radius - x * x - z * z)));
+  }
+  positions.needsUpdate = true;
+  geometry.computeVertexNormals();
+  return geometry;
 }
 
 function createAtmosphereMaterial(): THREE.ShaderMaterial {
