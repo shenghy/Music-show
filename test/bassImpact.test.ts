@@ -9,25 +9,26 @@ import {
 } from '../src/visual/bassImpact';
 
 describe('bass impact gate', () => {
-  it('engages at one quarter and repeats every 0.28 seconds while bass stays high', () => {
+  it('triggers once at two fifths and does not repeat while bass stays high', () => {
     const state = createBassImpactState();
 
-    expect(advanceBassImpact(state, 0.25, 1, true).trigger).toBe(true);
-    expect(advanceBassImpact(state, 0.8, 1.27, true).trigger).toBe(false);
-    expect(advanceBassImpact(state, 0.8, 1.28, true).trigger).toBe(true);
-    expect(advanceBassImpact(state, 0.4, 1.56, true).trigger).toBe(true);
+    expect(advanceBassImpact(state, 0.39, 1, true).trigger).toBe(false);
+    expect(advanceBassImpact(state, 0.4, 1.01, true).trigger).toBe(true);
+    expect(advanceBassImpact(state, 0.9, 2, true).trigger).toBe(false);
     expect(state.armed).toBe(false);
   });
 
-  it('releases at 0.18 and requires a fresh quarter-energy crossing', () => {
+  it('rearams only after bass releases to 0.3', () => {
     const state = createBassImpactState();
     const target = { state, trigger: false };
 
-    expect(advanceBassImpact(state, 0.25, 1, true, target)).toBe(target);
-    advanceBassImpact(state, 0.18, 1.1, true, target);
+    expect(advanceBassImpact(state, 0.4, 1, true, target)).toBe(target);
+    expect(advanceBassImpact(state, 0.31, 1.4, true, target).trigger).toBe(false);
+    expect(state.armed).toBe(false);
+    advanceBassImpact(state, 0.3, 1.5, true, target);
     expect(state.armed).toBe(true);
-    expect(advanceBassImpact(state, 0.24, 1.5, true, target).trigger).toBe(false);
-    expect(advanceBassImpact(state, 0.25, 1.51, true, target).trigger).toBe(true);
+    expect(advanceBassImpact(state, 0.39, 1.8, true, target).trigger).toBe(false);
+    expect(advanceBassImpact(state, 0.4, 1.9, true, target).trigger).toBe(true);
   });
 
   it('stays safe while disabled or given non-finite values', () => {
