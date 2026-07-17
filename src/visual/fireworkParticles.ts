@@ -31,20 +31,24 @@ export function createFireworkLaunch(seed: number, energy: number): FireworkLaun
 export function sampleFireworkParticle(
   age: number,
   life: number,
-  outwardSpeed: number
+  outwardSpeed: number,
+  target?: FireworkParticleSample
 ): FireworkParticleSample {
+  const result = target ?? { alive: false, verticalOffset: 0, opacity: 0 };
   const safeAge = Number.isFinite(age) ? Math.max(0, age) : 0;
   const safeLife = Number.isFinite(life) ? Math.max(0, life) : 0;
   const speed = Number.isFinite(outwardSpeed) ? Math.max(0, outwardSpeed) : 0;
   if (safeLife <= 0 || safeAge >= safeLife) {
-    return { alive: false, verticalOffset: 0, opacity: 0 };
+    result.alive = false;
+    result.verticalOffset = 0;
+    result.opacity = 0;
+    return result;
   }
   const progress = clampFinite(safeAge / safeLife, 0, 1);
-  return {
-    alive: true,
-    verticalOffset: speed * safeAge - 0.5 * GRAVITY * safeAge * safeAge,
-    opacity: Math.pow(1 - progress, 1.6)
-  };
+  result.alive = true;
+  result.verticalOffset = speed * safeAge - 0.5 * GRAVITY * safeAge * safeAge;
+  result.opacity = Math.pow(1 - progress, 1.6);
+  return result;
 }
 
 function seeded(seed: number, salt: number): number {

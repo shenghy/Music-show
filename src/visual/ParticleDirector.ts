@@ -3,7 +3,11 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import type { AppSettings, AudioFeatures, GridDensity, ReactorTheme, SongInsight } from '../types';
-import { createFireworkLaunch } from './fireworkParticles';
+import {
+  createFireworkLaunch,
+  sampleFireworkParticle,
+  type FireworkParticleSample
+} from './fireworkParticles';
 import {
   advanceBassImpact,
   createBassImpactState,
@@ -246,6 +250,11 @@ export class ParticleDirector {
   private readonly fireworkEndColors = new Uint32Array(MAX_FIREWORK_PARTICLES);
   private readonly fireworkColor = new THREE.Color();
   private readonly fireworkEndColor = new THREE.Color();
+  private readonly fireworkParticleSample: FireworkParticleSample = {
+    alive: false,
+    verticalOffset: 0,
+    opacity: 0
+  };
   private readonly treblePulseState = createTreblePulseState();
   private readonly treblePulseDecision: TreblePulseDecision = {
     state: this.treblePulseState,
@@ -1180,7 +1189,13 @@ export class ParticleDirector {
 
       const maxLife = this.fireworkMaxLife[index] || 1;
       const progress = clampFinite(1 - nextLife / maxLife, 0, 1);
-      const brightness = Math.pow(nextLife / maxLife, 1.5) * 1.8;
+      sampleFireworkParticle(
+        maxLife - nextLife,
+        maxLife,
+        0,
+        this.fireworkParticleSample
+      );
+      const brightness = this.fireworkParticleSample.opacity * 1.8;
       this.fireworkColor.setHex(this.fireworkStartColors[index]);
       this.fireworkEndColor.setHex(this.fireworkEndColors[index]);
       this.fireworkColor.lerp(this.fireworkEndColor, progress).multiplyScalar(brightness);

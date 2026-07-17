@@ -50,4 +50,11 @@ describe('firework particle lifetime', () => {
       .filter((value) => typeof value === 'number')
       .every(Number.isFinite)).toBe(true);
   });
+
+  it('reuses a caller-provided lifetime sample without allocating', () => {
+    const target = { alive: false, verticalOffset: 0, opacity: 0 };
+    expect(sampleFireworkParticle(0.3, 1, 12, target)).toBe(target);
+    expect(target.alive).toBe(true);
+    expect(target.opacity).toBeGreaterThan(0);
+  });
 });
