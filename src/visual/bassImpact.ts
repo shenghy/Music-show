@@ -143,7 +143,7 @@ export function selectBassImpactIndex(
     if (!Number.isFinite(weight) || weight <= 0 || !isFarFromExcluded(index, excluded, gridSize, safeDistance)) {
       continue;
     }
-    const score = clampFinite(weight, 0, 1) + seeded(index, safeSeed) * 0.14;
+    const score = clampFinite(weight, 0, 1) * 0.76 + seeded(index, safeSeed) * 0.44;
     if (score > bestScore) {
       bestIndex = index;
       bestScore = score;
