@@ -2,9 +2,14 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import type { AppSettings, AudioFeatures, GridDensity, ReactorTheme, SongInsight, VisualTheme } from '../types';
-import { dampTerrainValue, mapTerrainSample } from './reactorTerrain';
-import { REACTOR_THEMES, resolveReactorTheme } from './reactorThemes';
+import type { AppSettings, AudioFeatures, GridDensity, ReactorTheme, SongInsight } from '../types';
+import { dampTerrainValue } from './reactorTerrain';
+import { mixThemeGradient, REACTOR_THEMES, resolveReactorTheme } from './reactorThemes';
+import {
+  createSphereFrames,
+  mapSphericalTerrainSample,
+  type SphereFrame
+} from './sphericalTerrain';
 
 type ParticleDirectorOptions = {
   mount: HTMLElement;
@@ -18,7 +23,33 @@ const GRID_SIZES: Record<GridDensity, number> = {
 };
 
 const MAX_SPARKS = 360;
-const TERRAIN_SPAN = 58;
+const PLANET_RADIUS = 30;
+const SURFACE_OFFSET = 0.035;
+const UP = new THREE.Vector3(0, 1, 0);
+
+export type HorizonCameraRig = {
+  azimuth: number;
+  radius: number;
+  height: number;
+  lookAtY: number;
+};
+
+export function getHorizonCameraRig(
+  rotation: boolean,
+  features: AudioFeatures,
+  elapsed: number
+): HorizonCameraRig {
+  const safeElapsed = Number.isFinite(elapsed) ? elapsed : 0;
+  const beat = clampFinite(features.beatPulse, 0, 1);
+  const bass = clampFinite(features.bassEnergy, 0, 1);
+  const volume = clampFinite(features.volume, 0, 1);
+  return {
+    azimuth: rotation ? safeElapsed * 0.032 : 0,
+    radius: 51 - beat * 4.8,
+    height: 34 + bass * 4.5,
+    lookAtY: 15 + volume * 2.4
+  };
+}
 
 export class ParticleDirector {
   private readonly mount: HTMLElement;
@@ -30,16 +61,23 @@ export class ParticleDirector {
   private readonly ambientLight = new THREE.HemisphereLight(0x8ab6ff, 0x09020c, 0.42);
   private readonly coreLight = new THREE.PointLight(0x9f45ff, 8, 105, 1.7);
   private readonly rimLight = new THREE.DirectionalLight(0x246dff, 1.2);
-  private readonly floor: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>;
+  private readonly planetCore: THREE.Mesh<THREE.SphereGeometry, THREE.MeshStandardMaterial>;
+  private readonly atmosphere: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>;
+  private readonly aurora: THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>;
   private terrain!: THREE.InstancedMesh<THREE.BoxGeometry, THREE.MeshStandardMaterial>;
+  private frames: SphereFrame[] = [];
   private heights = new Float32Array();
+  private sparkleWeights = new Float32Array();
   private gridSize = 0;
   private settings: AppSettings;
   private currentTheme: ReactorTheme;
   private readonly dummy = new THREE.Object3D();
+  private readonly normal = new THREE.Vector3();
+  private readonly tangent = new THREE.Vector3();
+  private readonly bitangent = new THREE.Vector3();
+  private readonly position = new THREE.Vector3();
+  private readonly orientation = new THREE.Quaternion();
   private readonly color = new THREE.Color();
-  private readonly baseColor = new THREE.Color();
-  private readonly coreColor = new THREE.Color();
   private readonly resizeObserver: ResizeObserver;
   private readonly sparks: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>;
   private readonly sparkPositions = new Float32Array(MAX_SPARKS * 3);
@@ -50,6 +88,7 @@ export class ParticleDirector {
   private frameAverageMs = 16.7;
   private frameCount = 0;
   private pixelRatio = 1;
+  private disposed = false;
 
   constructor({ mount, settings }: ParticleDirectorOptions) {
     this.mount = mount;
@@ -71,24 +110,38 @@ export class ParticleDirector {
     this.composer.addPass(renderPass);
     this.composer.addPass(this.bloomPass);
 
-    this.camera.position.set(0, 44, 70);
-    this.camera.lookAt(0, 4, 0);
+    this.camera.position.set(0, 34, 51);
+    this.camera.lookAt(0, 15, 0);
     this.scene.fog = new THREE.FogExp2(0x08041a, 0.011);
     this.scene.add(this.ambientLight, this.coreLight, this.rimLight);
-    this.coreLight.position.set(0, 20, 0);
+    this.coreLight.position.set(0, 24, 8);
     this.rimLight.position.set(-34, 38, 28);
 
-    this.floor = new THREE.Mesh(
-      new THREE.PlaneGeometry(180, 180),
+    this.planetCore = new THREE.Mesh(
+      new THREE.SphereGeometry(PLANET_RADIUS - 0.42, 64, 32),
       new THREE.MeshStandardMaterial({
         color: 0x05030a,
-        metalness: 0.82,
-        roughness: 0.36
+        emissive: 0x090414,
+        emissiveIntensity: 0.3,
+        metalness: 0.64,
+        roughness: 0.5
       })
     );
-    this.floor.rotation.x = -Math.PI / 2;
-    this.floor.position.y = -0.08;
-    this.scene.add(this.floor);
+    this.atmosphere = new THREE.Mesh(
+      new THREE.SphereGeometry(PLANET_RADIUS + 1.25, 64, 32),
+      createAtmosphereMaterial()
+    );
+    this.aurora = new THREE.Mesh(
+      new THREE.SphereGeometry(PLANET_RADIUS + 0.68, 48, 24),
+      new THREE.MeshBasicMaterial({
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        opacity: 0.045,
+        transparent: true,
+        wireframe: true
+      })
+    );
+    this.scene.add(this.planetCore, this.atmosphere, this.aurora);
 
     this.sparks = this.createSparks();
     this.scene.add(this.sparks);
@@ -121,41 +174,45 @@ export class ParticleDirector {
     }
 
     const sensitivity = this.settings.sensitivity * this.settings.visualIntensity;
-    const spacing = TERRAIN_SPAN / this.gridSize;
-    const half = (this.gridSize - 1) / 2;
-    const colorMixBoost = 0.42 + features.trebleEnergy * 0.32;
+    const cellWidth = Math.PI * 2 * PLANET_RADIUS / this.gridSize * 0.7;
+    for (let index = 0; index < this.frames.length; index += 1) {
+      const frame = this.frames[index];
+      const sample = mapSphericalTerrainSample({
+        u: frame.u,
+        v: frame.v,
+        normal: frame.normal,
+        elapsed: elapsedTime,
+        bass: features.bassEnergy,
+        mid: features.midEnergy,
+        treble: features.trebleEnergy,
+        spectrum: features.frequencyBins,
+        sensitivity,
+        responseRadius: this.settings.responseRadius,
+        motionSpeed: this.settings.motionSpeed,
+        ripplesEnabled: this.settings.ripplesEnabled
+      });
+      const targetHeight = 0.24 + sample.height * 7.8 * this.settings.terrainHeight;
+      const height = dampTerrainValue(this.heights[index] ?? 0.24, targetHeight, delta);
+      this.heights[index] = height;
+      this.sparkleWeights[index] = sample.sparkle;
 
-    for (let row = 0; row < this.gridSize; row += 1) {
-      for (let column = 0; column < this.gridSize; column += 1) {
-        const index = row * this.gridSize + column;
-        const normalizedX = (column - half) / Math.max(1, half);
-        const normalizedZ = (row - half) / Math.max(1, half);
-        const sample = mapTerrainSample({
-          x: normalizedX,
-          z: normalizedZ,
-          elapsed: elapsedTime,
-          bass: features.bassEnergy,
-          mid: features.midEnergy,
-          treble: features.trebleEnergy,
-          spectrum: features.frequencyBins,
-          sensitivity,
-          responseRadius: this.settings.responseRadius,
-          motionSpeed: this.settings.motionSpeed,
-          ripplesEnabled: this.settings.ripplesEnabled
-        });
-        const targetHeight = 0.34 + sample.height * 16 * this.settings.terrainHeight;
-        const height = dampTerrainValue(this.heights[index] ?? 0.34, targetHeight, delta);
-        this.heights[index] = height;
+      this.normal.fromArray(frame.normal);
+      this.orientation.setFromUnitVectors(UP, this.normal);
+      this.dummy.position.fromArray(frame.position).addScaledVector(this.normal, SURFACE_OFFSET);
+      this.dummy.quaternion.copy(this.orientation);
+      this.dummy.scale.set(cellWidth, height, cellWidth);
+      this.dummy.updateMatrix();
+      this.terrain.setMatrixAt(index, this.dummy.matrix);
 
-        this.dummy.position.set((column - half) * spacing, 0, (row - half) * spacing);
-        this.dummy.scale.set(spacing * 0.7, height, spacing * 0.7);
-        this.dummy.updateMatrix();
-        this.terrain.setMatrixAt(index, this.dummy.matrix);
-
-        const colorMix = Math.min(1, height / 15 * colorMixBoost + sample.sparkle * 0.48);
-        this.color.copy(this.baseColor).lerp(this.coreColor, colorMix);
-        this.terrain.setColorAt(index, this.color);
-      }
+      const latitudeGlow = 1 - Math.abs(frame.normal[1]);
+      const heightGlow = Math.min(1, height / 9);
+      const colorAmount = clampFinite(
+        0.08 + latitudeGlow * 0.22 + heightGlow * 0.48 + sample.sparkle * 0.42,
+        0,
+        1
+      );
+      this.color.setHex(mixThemeGradient(this.currentTheme, colorAmount));
+      this.terrain.setColorAt(index, this.color);
     }
 
     this.terrain.instanceMatrix.needsUpdate = true;
@@ -164,25 +221,37 @@ export class ParticleDirector {
     }
     this.updateSparks(features, delta, elapsedTime);
 
-    const orbit = this.settings.cameraRotation ? elapsedTime * 0.055 * this.settings.motionSpeed : 0;
-    const orbitRadius = 70 - features.beatPulse * 3.5;
-    this.camera.position.x = Math.sin(orbit) * orbitRadius;
-    this.camera.position.z = Math.cos(orbit) * orbitRadius;
-    this.camera.position.y = 43 + Math.sin(elapsedTime * 0.18) * 1.3 + features.bassEnergy * 2.2;
-    this.camera.lookAt(0, 3.8 + features.volume * 3, 0);
+    const rig = getHorizonCameraRig(this.settings.cameraRotation, features, elapsedTime);
+    this.camera.position.set(
+      Math.sin(rig.azimuth) * rig.radius,
+      rig.height,
+      Math.cos(rig.azimuth) * rig.radius
+    );
+    this.camera.lookAt(0, rig.lookAtY, 0);
     this.coreLight.intensity = 7 + features.bassEnergy * 22 + features.beatPulse * 10;
-    this.coreLight.position.y = 13 + features.bassEnergy * 15;
+    this.coreLight.position.y = 18 + features.bassEnergy * 13;
+    this.aurora.rotation.y = elapsedTime * 0.012 * this.settings.motionSpeed;
+    this.aurora.material.opacity = 0.035 + features.trebleEnergy * 0.07;
+    this.atmosphere.material.uniforms.intensity.value = 0.42 + features.trebleEnergy * 0.18;
     this.bloomPass.strength = REACTOR_THEMES[this.currentTheme].bloom + features.trebleEnergy * 0.35;
     this.composer.render();
     this.updateAdaptiveQuality(performance.now() - frameStart);
   }
 
   dispose(): void {
+    if (this.disposed) {
+      return;
+    }
+    this.disposed = true;
     this.resizeObserver.disconnect();
     this.terrain.geometry.dispose();
     this.terrain.material.dispose();
-    this.floor.geometry.dispose();
-    this.floor.material.dispose();
+    this.planetCore.geometry.dispose();
+    this.planetCore.material.dispose();
+    this.atmosphere.geometry.dispose();
+    this.atmosphere.material.dispose();
+    this.aurora.geometry.dispose();
+    this.aurora.material.dispose();
     this.sparks.geometry.dispose();
     this.sparks.material.dispose();
     this.composer.dispose();
@@ -197,21 +266,36 @@ export class ParticleDirector {
       this.terrain.material.dispose();
     }
     this.gridSize = GRID_SIZES[density];
-    const count = this.gridSize * this.gridSize;
+    this.frames = createSphereFrames(this.gridSize, PLANET_RADIUS);
+    const count = this.frames.length;
     this.heights = new Float32Array(count);
-    this.heights.fill(0.34);
+    this.heights.fill(0.24);
+    this.sparkleWeights = new Float32Array(count);
     const geometry = new THREE.BoxGeometry(1, 1, 1);
     geometry.translate(0, 0.5, 0);
     const material = new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      emissive: 0x190725,
-      emissiveIntensity: 0.58,
+      emissive: REACTOR_THEMES[this.currentTheme].base,
+      emissiveIntensity: 0.52,
       metalness: 0.58,
       roughness: 0.28
     });
     this.terrain = new THREE.InstancedMesh(geometry, material, count);
     this.terrain.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.terrain.frustumCulled = false;
+    const cellWidth = Math.PI * 2 * PLANET_RADIUS / this.gridSize * 0.7;
+    for (let index = 0; index < count; index += 1) {
+      const frame = this.frames[index];
+      this.normal.fromArray(frame.normal);
+      this.orientation.setFromUnitVectors(UP, this.normal);
+      this.dummy.position.fromArray(frame.position).addScaledVector(this.normal, SURFACE_OFFSET);
+      this.dummy.quaternion.copy(this.orientation);
+      this.dummy.scale.set(cellWidth, this.heights[index], cellWidth);
+      this.dummy.updateMatrix();
+      this.terrain.setMatrixAt(index, this.dummy.matrix);
+      this.color.setHex(mixThemeGradient(this.currentTheme, 0.08));
+      this.terrain.setColorAt(index, this.color);
+    }
     this.scene.add(this.terrain);
   }
 
@@ -242,18 +326,29 @@ export class ParticleDirector {
       ? Math.min(8, Math.floor(features.trebleEnergy * 6 + features.beatPulse * 3))
       : 0;
     for (let emitted = 0; emitted < emissions; emitted += 1) {
-      const index = this.sparkCursor;
+      const sparkIndex = this.sparkCursor;
       this.sparkCursor = (this.sparkCursor + 1) % MAX_SPARKS;
-      const offset = index * 3;
-      const angle = seeded(index, Math.floor(elapsed * 8)) * Math.PI * 2;
-      const radius = 4 + seeded(index, 17) * 24;
-      this.sparkPositions[offset] = Math.cos(angle) * radius;
-      this.sparkPositions[offset + 1] = 2 + features.trebleEnergy * 9 + seeded(index, 29) * 8;
-      this.sparkPositions[offset + 2] = Math.sin(angle) * radius;
-      this.sparkVelocities[offset] = Math.cos(angle) * (2 + seeded(index, 31) * 5);
-      this.sparkVelocities[offset + 1] = 8 + seeded(index, 43) * 18 + features.trebleEnergy * 12;
-      this.sparkVelocities[offset + 2] = Math.sin(angle) * (2 + seeded(index, 47) * 5);
-      this.sparkLife[index] = 0.65 + seeded(index, 53) * 0.9;
+      const frameIndex = this.selectSparkFrame(sparkIndex, elapsed);
+      const frame = this.frames[frameIndex];
+      const offset = sparkIndex * 3;
+      const height = this.heights[frameIndex] ?? 0.24;
+      const tangentSpeed = (seeded(sparkIndex, 31) - 0.5) * 9;
+      const bitangentSpeed = (seeded(sparkIndex, 47) - 0.5) * 9;
+      const outwardSpeed = 5 + seeded(sparkIndex, 43) * 12 + features.trebleEnergy * 8;
+      this.normal.fromArray(frame.normal);
+      this.tangent.fromArray(frame.tangent);
+      this.bitangent.fromArray(frame.bitangent);
+      this.position.fromArray(frame.position).addScaledVector(this.normal, height + 0.18);
+      this.sparkPositions[offset] = this.position.x;
+      this.sparkPositions[offset + 1] = this.position.y;
+      this.sparkPositions[offset + 2] = this.position.z;
+      this.tangent.multiplyScalar(tangentSpeed)
+        .addScaledVector(this.bitangent, bitangentSpeed)
+        .addScaledVector(this.normal, outwardSpeed);
+      this.sparkVelocities[offset] = this.tangent.x;
+      this.sparkVelocities[offset + 1] = this.tangent.y;
+      this.sparkVelocities[offset + 2] = this.tangent.z;
+      this.sparkLife[sparkIndex] = 0.65 + seeded(sparkIndex, 53) * 0.9;
     }
 
     for (let index = 0; index < MAX_SPARKS; index += 1) {
@@ -262,7 +357,14 @@ export class ParticleDirector {
       }
       const offset = index * 3;
       this.sparkLife[index] -= delta;
-      this.sparkVelocities[offset + 1] -= delta * 7.5;
+      const length = Math.hypot(
+        this.sparkPositions[offset],
+        this.sparkPositions[offset + 1],
+        this.sparkPositions[offset + 2]
+      ) || 1;
+      this.sparkVelocities[offset] -= this.sparkPositions[offset] / length * delta * 5;
+      this.sparkVelocities[offset + 1] -= this.sparkPositions[offset + 1] / length * delta * 5;
+      this.sparkVelocities[offset + 2] -= this.sparkPositions[offset + 2] / length * delta * 5;
       this.sparkPositions[offset] += this.sparkVelocities[offset] * delta;
       this.sparkPositions[offset + 1] += this.sparkVelocities[offset + 1] * delta;
       this.sparkPositions[offset + 2] += this.sparkVelocities[offset + 2] * delta;
@@ -273,18 +375,35 @@ export class ParticleDirector {
     (this.sparks.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
   }
 
+  private selectSparkFrame(sparkIndex: number, elapsed: number): number {
+    const count = this.frames.length;
+    let selected = Math.floor(seeded(sparkIndex, Math.floor(elapsed * 8)) * count) % count;
+    let selectedWeight = this.sparkleWeights[selected] ?? 0;
+    for (let candidate = 1; candidate < 8; candidate += 1) {
+      const candidateIndex = Math.floor(seeded(sparkIndex, candidate * 17 + Math.floor(elapsed * 8)) * count) % count;
+      const candidateWeight = this.sparkleWeights[candidateIndex] ?? 0;
+      if (candidateWeight > selectedWeight) {
+        selected = candidateIndex;
+        selectedWeight = candidateWeight;
+      }
+    }
+    return selected;
+  }
+
   private applyTheme(theme: ReactorTheme): void {
     const palette = REACTOR_THEMES[theme];
     this.scene.background = new THREE.Color(palette.background);
     const fog = this.scene.fog as THREE.FogExp2;
     fog.color.setHex(palette.fog);
-    this.baseColor.setHex(palette.base);
-    this.coreColor.setHex(palette.core);
+    this.ambientLight.color.setHex(palette.light);
+    this.ambientLight.groundColor.setHex(palette.background);
     this.coreLight.color.setHex(palette.light);
     this.rimLight.color.setHex(palette.core);
-    this.sparks.material.color.setHex(palette.spark);
-    this.floor.material.color.setHex(palette.background);
-    this.floor.material.emissive.setHex(palette.fog);
+    this.planetCore.material.color.setHex(palette.background);
+    this.planetCore.material.emissive.setHex(palette.fog);
+    this.atmosphere.material.uniforms.glowColor.value.setHex(palette.atmosphere);
+    this.aurora.material.color.setHex(palette.aurora);
+    this.sparks.material.color.setHex(palette.aurora);
     this.terrain.material.emissive.setHex(palette.base);
     this.bloomPass.strength = palette.bloom;
   }
@@ -325,38 +444,46 @@ export class ParticleDirector {
   }
 }
 
+function createAtmosphereMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.BackSide,
+    transparent: true,
+    uniforms: {
+      glowColor: { value: new THREE.Color(0x322060) },
+      intensity: { value: 0.42 }
+    },
+    vertexShader: `
+      varying vec3 vWorldNormal;
+      varying vec3 vWorldPosition;
+      void main() {
+        vWorldNormal = normalize(mat3(modelMatrix) * normal);
+        vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+        vWorldPosition = worldPosition.xyz;
+        gl_Position = projectionMatrix * viewMatrix * worldPosition;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 glowColor;
+      uniform float intensity;
+      varying vec3 vWorldNormal;
+      varying vec3 vWorldPosition;
+      void main() {
+        vec3 viewDirection = normalize(cameraPosition - vWorldPosition);
+        float fresnel = pow(1.0 - abs(dot(viewDirection, vWorldNormal)), 2.6);
+        gl_FragColor = vec4(glowColor, fresnel * intensity);
+      }
+    `
+  });
+}
+
 function seeded(index: number, salt: number): number {
   const value = Math.sin((index + 1) * 12.9898 + salt * 78.233) * 43758.5453;
   return value - Math.floor(value);
 }
 
-export function getCameraRig(theme: VisualTheme, idle: boolean, features: AudioFeatures): {
-  x: number;
-  y: number;
-  z: number;
-  lookAtX: number;
-  lookAtY: number;
-  lookAtZ: number;
-  orbit: number;
-  float: number;
-  bassLift: number;
-  beatZoom: number;
-  rotationX: number;
-  rotationY: number;
-} {
-  const bassWeight = theme === 'sea' ? 1.25 : 1;
-  return {
-    x: 0,
-    y: theme === 'sea' ? 44 : 40,
-    z: theme === 'city' ? 76 : 70,
-    lookAtX: 0,
-    lookAtY: idle ? 2 : 4 + features.volume * 4,
-    lookAtZ: 0,
-    orbit: idle ? 1 : 4,
-    float: idle ? 0.5 : 1.5,
-    bassLift: 2.5 * bassWeight,
-    beatZoom: 7 * bassWeight,
-    rotationX: 0,
-    rotationY: 0
-  };
+function clampFinite(value: number, min: number, max: number): number {
+  const finite = Number.isFinite(value) ? value : min;
+  return Math.min(max, Math.max(min, finite));
 }
