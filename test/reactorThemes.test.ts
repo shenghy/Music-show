@@ -10,9 +10,9 @@ describe('reactor theme configuration', () => {
 
   it('keeps every theme inside one deep-blue sky and fog environment', () => {
     expect(new Set(Object.values(REACTOR_THEMES).map((theme) => theme.background)))
-      .toEqual(new Set([0x020b24]));
+      .toEqual(new Set([0x041a3d]));
     expect(new Set(Object.values(REACTOR_THEMES).map((theme) => theme.fog)))
-      .toEqual(new Set([0x061a38]));
+      .toEqual(new Set([0x08264f]));
     expect(new Set(Object.values(REACTOR_THEMES).map((theme) => theme.gradient.join(','))).size)
       .toBe(3);
   });

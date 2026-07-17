@@ -183,7 +183,7 @@ export class ParticleDirector {
       blending: THREE.AdditiveBlending,
       color: TOP_LIGHT_CONFIG.color,
       depthWrite: false,
-      opacity: 0.045,
+      opacity: 0.016,
       side: THREE.DoubleSide,
       transparent: true
     })
@@ -333,7 +333,7 @@ export class ParticleDirector {
 
     this.camera.position.set(0, 23, 76);
     this.camera.lookAt(0, 1, 0);
-    this.scene.fog = new THREE.FogExp2(0x061a38, 0.011);
+    this.scene.fog = new THREE.FogExp2(0x08264f, 0.011);
     this.scene.add(
       this.ambientLight,
       this.coreLight,
@@ -468,7 +468,7 @@ export class ParticleDirector {
       );
       const targetHeight = getUniformGridBaseHeight(elapsedTime)
         + this.drumheadWeights[index] * bassStrength * 3.2 * this.settings.terrainHeight
-        + localPulse * 3 * this.settings.terrainHeight
+        + localPulse * 2.2 * this.settings.terrainHeight
         + this.treblePeakLift[index]
         + this.bassImpactLift[index] * 5.8 * this.settings.terrainHeight;
       const height = dampTerrainValue(this.heights[index] ?? 0.24, targetHeight, delta);
@@ -1094,7 +1094,7 @@ export class ParticleDirector {
       color: 0xffffff,
       depthWrite: false,
       opacity: 1,
-      size: 0.82,
+      size: 1.18,
       sizeAttenuation: true,
       transparent: true,
       vertexColors: true
@@ -1114,7 +1114,7 @@ export class ParticleDirector {
     energy: number,
     pulseIndex: number
   ): void {
-    const particleCount = 56;
+    const particleCount = 72;
     this.fireworkColor.setHex(startColor);
     for (let emitted = 0; emitted < particleCount; emitted += 1) {
       const particleIndex = this.fireworkCursor;
@@ -1122,11 +1122,13 @@ export class ParticleDirector {
       const offset = particleIndex * 3;
       const seed = pulseIndex * 1009 + emitted * 17 + particleIndex;
       const launch = createFireworkLaunch(seed, energy);
+      const jetAngle = (emitted % 8) / 8 * Math.PI * 2;
+      const jetSpread = 3.8 + Math.hypot(launch.tangentSpeed, launch.bitangentSpeed) * 0.38;
       writeSparkLaunch(
         frame,
         height + 0.12,
-        launch.tangentSpeed,
-        launch.bitangentSpeed,
+        Math.cos(jetAngle) * jetSpread + launch.tangentSpeed * 0.16,
+        Math.sin(jetAngle) * jetSpread + launch.bitangentSpeed * 0.16,
         launch.outwardSpeed,
         this.fireworkPositions,
         this.fireworkVelocities,

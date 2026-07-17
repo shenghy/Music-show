@@ -48,7 +48,7 @@ export function sampleLocalGridPulse(
     0.5 + 0.5 * Math.sin(time * 0.46 + phase * 11.7),
     2
   );
-  const sparseWeight = Math.pow(weight, 2.7);
+  const sparseWeight = 0.004 + smoothstep(0.84, 0.99, weight) * 0.996;
   return clampFinite(energy * sparseWeight * pulse * rotatingGroup, 0, 1);
 }
 

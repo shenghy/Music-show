@@ -49,4 +49,13 @@ describe('stable local grid motion', () => {
     expect(samples.some((value) => value > 0)).toBe(true);
     expect(samples.every((value) => Number.isFinite(value) && value >= 0 && value <= 1)).toBe(true);
   });
+
+  it('keeps active local jumps sparse across a dense grid', () => {
+    const active = Array.from({ length: 1000 }, (_, index) =>
+      sampleLocalGridPulse(createGridMotionSeed(index), 0.72, 0.9, 2)
+    ).filter((value) => value > 0.02).length;
+
+    expect(active).toBeGreaterThan(25);
+    expect(active).toBeLessThan(180);
+  });
 });

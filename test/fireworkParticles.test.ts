@@ -8,6 +8,7 @@ describe('firework particle launch', () => {
     expect(launch).toEqual(createFireworkLaunch(7, 0.8));
     expect(launch.outwardSpeed).toBeGreaterThan(Math.abs(launch.tangentSpeed));
     expect(launch.outwardSpeed).toBeGreaterThan(Math.abs(launch.bitangentSpeed));
+    expect(launch.outwardSpeed).toBeGreaterThan(8);
     expect(launch.life).toBeGreaterThan(0.45);
     expect(launch.life).toBeLessThanOrEqual(1.1);
     expect(launch.size).toBeGreaterThan(0);
@@ -16,6 +17,16 @@ describe('firework particle launch', () => {
   it('sanitizes invalid launch inputs', () => {
     const launch = createFireworkLaunch(Number.NaN, Number.POSITIVE_INFINITY);
     expect(Object.values(launch).every(Number.isFinite)).toBe(true);
+  });
+
+  it('spreads a fountain into visibly separated upward jets', () => {
+    const launches = Array.from({ length: 64 }, (_, index) => createFireworkLaunch(index, 0.8));
+    const widest = Math.max(...launches.map((launch) =>
+      Math.hypot(launch.tangentSpeed, launch.bitangentSpeed)
+    ));
+
+    expect(widest).toBeGreaterThan(5);
+    expect(Math.min(...launches.map((launch) => launch.outwardSpeed))).toBeGreaterThan(14);
   });
 });
 

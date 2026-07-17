@@ -20,9 +20,9 @@ export function createFireworkLaunch(seed: number, energy: number): FireworkLaun
   const tangent = seeded(safeSeed, 11.7) * 2 - 1;
   const bitangent = seeded(safeSeed, 37.9) * 2 - 1;
   return {
-    tangentSpeed: tangent * (0.55 + seeded(safeSeed, 54.3) * 1.15),
-    bitangentSpeed: bitangent * (0.55 + seeded(safeSeed, 68.1) * 1.15),
-    outwardSpeed: 3.6 + strength * 2.8 + seeded(safeSeed, 83.5) * 1.1,
+    tangentSpeed: tangent * (2.4 + seeded(safeSeed, 54.3) * 4.2),
+    bitangentSpeed: bitangent * (2.4 + seeded(safeSeed, 68.1) * 4.2),
+    outwardSpeed: 12 + strength * 7 + seeded(safeSeed, 83.5) * 3,
     life: 0.5 + seeded(safeSeed, 97.3) * 0.52,
     size: 0.1 + strength * 0.12 + seeded(safeSeed, 121.9) * 0.11
   };
