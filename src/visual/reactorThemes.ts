@@ -21,7 +21,7 @@ export const REACTOR_THEMES: Record<ReactorTheme, ReactorThemeConfig> = {
     core: 0xb84cff,
     spark: 0xeee1ff,
     light: 0x8e3dff,
-    bloom: 0.92,
+    bloom: 1.1,
     gradient: [0x08051f, 0x6d28d9, 0x67e8f9, 0xf8fbff],
     atmosphere: 0x322060,
     aurora: 0x72f1e8
@@ -33,7 +33,7 @@ export const REACTOR_THEMES: Record<ReactorTheme, ReactorThemeConfig> = {
     core: 0x00b8ff,
     spark: 0xcdf8ff,
     light: 0x147dff,
-    bloom: 0.76,
+    bloom: 0.94,
     gradient: [0x020b24, 0x1455d9, 0x06b6d4, 0xf2fdff],
     atmosphere: 0x063968,
     aurora: 0x22d3ee
@@ -45,7 +45,7 @@ export const REACTOR_THEMES: Record<ReactorTheme, ReactorThemeConfig> = {
     core: 0xff3b12,
     spark: 0xffe2a6,
     light: 0xff2400,
-    bloom: 1.05,
+    bloom: 1.23,
     gradient: [0x26030d, 0xdc2626, 0xf59e0b, 0xfff3cf],
     atmosphere: 0x54100e,
     aurora: 0xffb14e

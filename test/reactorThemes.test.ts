@@ -8,6 +8,12 @@ describe('reactor theme configuration', () => {
     expect(REACTOR_THEMES.violet.bloom).toBeGreaterThan(0);
   });
 
+  it('uses bright bloom baselines for the illuminated terrain treatment', () => {
+    expect(REACTOR_THEMES.violet.bloom).toBeGreaterThanOrEqual(1.1);
+    expect(REACTOR_THEMES.abyss.bloom).toBeGreaterThanOrEqual(0.94);
+    expect(REACTOR_THEMES.magma.bloom).toBeGreaterThanOrEqual(1.23);
+  });
+
   it('provides four authored gradient stops for every planetary theme', () => {
     expect(REACTOR_THEMES.violet.gradient).toEqual([0x08051f, 0x6d28d9, 0x67e8f9, 0xf8fbff]);
     expect(REACTOR_THEMES.abyss.gradient).toEqual([0x020b24, 0x1455d9, 0x06b6d4, 0xf2fdff]);

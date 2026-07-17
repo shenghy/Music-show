@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  getBassImpactCapacity,
   getGridSizeForDensity,
   getHorizonCameraRig,
   getPlanetSceneGeometry,
@@ -30,6 +31,10 @@ const quietFeatures: AudioFeatures = {
 };
 
 describe('planet horizon camera rig', () => {
+  it('uses a fixed bass impact pool for overlapping strikes', () => {
+    expect(getBassImpactCapacity()).toBe(6);
+  });
+
   it('uses a fixed halo pool large enough for overlapping peak pulses', () => {
     expect(getTrebleHaloCapacity()).toBe(16);
   });

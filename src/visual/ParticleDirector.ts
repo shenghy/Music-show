@@ -3,6 +3,15 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import type { AppSettings, AudioFeatures, GridDensity, ReactorTheme, SongInsight } from '../types';
+import {
+  advanceBassImpact,
+  createBassImpactState,
+  sampleBassImpactEnvelope,
+  selectBassImpactIndex,
+  selectBassImpactPalette,
+  type BassImpactDecision,
+  type BassImpactEnvelope
+} from './bassImpact';
 import { dampTerrainValue, type TerrainSample } from './reactorTerrain';
 import { mixThemeGradient, REACTOR_THEMES, resolveReactorTheme } from './reactorThemes';
 import {
@@ -38,6 +47,7 @@ const GRID_SIZES: Record<GridDensity, number> = {
 
 const MAX_SPARKS = 360;
 const MAX_TREBLE_PEAKS = 16;
+const MAX_BASS_IMPACTS = 6;
 const PLANET_RADIUS = 430;
 const PLANET_CENTER_Y = 2 - PLANET_RADIUS;
 const HORIZON_GEOMETRY = getHorizonPatchGeometry(PLANET_RADIUS);
@@ -60,6 +70,10 @@ export function getPlanetSceneGeometry() {
 
 export function getTrebleHaloCapacity(): number {
   return MAX_TREBLE_PEAKS;
+}
+
+export function getBassImpactCapacity(): number {
+  return MAX_BASS_IMPACTS;
 }
 
 export function getPixelRatioCap(density: GridDensity, devicePixelRatio: number): number {
@@ -133,9 +147,9 @@ export class ParticleDirector {
   private readonly camera = new THREE.PerspectiveCamera(47, 1, 0.1, 260);
   private readonly composer: EffectComposer;
   private readonly bloomPass: UnrealBloomPass;
-  private readonly ambientLight = new THREE.HemisphereLight(0x8ab6ff, 0x09020c, 0.42);
+  private readonly ambientLight = new THREE.HemisphereLight(0x8ab6ff, 0x09020c, 0.58);
   private readonly coreLight = new THREE.PointLight(0x9f45ff, 8, 105, 1.7);
-  private readonly rimLight = new THREE.DirectionalLight(0x246dff, 1.2);
+  private readonly rimLight = new THREE.DirectionalLight(0x246dff, 1.65);
   private readonly planetGroup = new THREE.Group();
   private readonly planetCore: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
   private readonly atmosphere: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
@@ -203,8 +217,40 @@ export class ParticleDirector {
   private readonly haloAxis = new THREE.Vector3(0, 0, 1);
   private readonly haloNormal = new THREE.Vector3();
   private readonly haloColor = new THREE.Color();
+  private readonly bassImpactState = createBassImpactState();
+  private readonly bassImpactDecision: BassImpactDecision = {
+    state: this.bassImpactState,
+    trigger: false
+  };
+  private readonly bassImpactEnvelope: BassImpactEnvelope = {
+    alive: false,
+    beamProgress: 0,
+    beamOpacity: 0,
+    flash: 0,
+    ringProgress: 0,
+    ringOpacity: 0,
+    surfaceWave: 0
+  };
+  private readonly bassImpactCenters = new Int32Array(MAX_BASS_IMPACTS);
+  private readonly bassImpactStartTimes = new Float64Array(MAX_BASS_IMPACTS);
+  private readonly bassImpactStartColors = new Uint32Array(MAX_BASS_IMPACTS);
+  private readonly bassImpactEndColors = new Uint32Array(MAX_BASS_IMPACTS);
+  private readonly bassImpactRingColors = new Uint32Array(MAX_BASS_IMPACTS);
+  private readonly bassImpactBeamGeometry: THREE.CylinderGeometry;
+  private readonly bassImpactBeams: THREE.Mesh<THREE.CylinderGeometry, THREE.ShaderMaterial>[];
+  private readonly bassImpactRings: THREE.InstancedMesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
+  private readonly bassImpactLights: THREE.PointLight[];
+  private bassImpactWeights = new Float32Array();
+  private bassImpactSurface = new Float32Array();
+  private bassImpactSurfaceColors = new Uint32Array();
+  private readonly bassBeamAxis = new THREE.Vector3(0, 1, 0);
+  private readonly bassRingAxis = new THREE.Vector3(0, 0, 1);
+  private readonly bassImpactNormal = new THREE.Vector3();
+  private readonly bassRingDummy = new THREE.Object3D();
+  private readonly bassImpactColor = new THREE.Color();
   private sparkCursor = 0;
   private treblePeakCursor = 0;
+  private bassImpactCursor = 0;
   private lastElapsed = 0;
   private frameAverageMs = 16.7;
   private frameCount = 0;
@@ -223,7 +269,7 @@ export class ParticleDirector {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.toneMappingExposure = 1.18;
     this.renderer.shadowMap.enabled = false;
 
     const renderPass = new RenderPass(this.scene, this.camera);
@@ -271,9 +317,21 @@ export class ParticleDirector {
 
     this.treblePeakCenters.fill(-1);
     this.treblePeakStartTimes.fill(-1);
+    this.bassImpactCenters.fill(-1);
+    this.bassImpactStartTimes.fill(-1);
     this.sparks = this.createSparks();
     this.trebleHalos = this.createTrebleHalos();
-    this.planetGroup.add(this.sparks, this.trebleHalos);
+    this.bassImpactBeamGeometry = new THREE.CylinderGeometry(1, 1, 1, 12, 1, true);
+    this.bassImpactBeams = this.createBassImpactBeams();
+    this.bassImpactRings = this.createBassImpactRings();
+    this.bassImpactLights = this.createBassImpactLights();
+    this.planetGroup.add(
+      this.sparks,
+      this.trebleHalos,
+      this.bassImpactRings,
+      ...this.bassImpactBeams,
+      ...this.bassImpactLights
+    );
     this.rebuildTerrain(this.effectiveDensity);
     this.applyTheme(this.currentTheme);
 
@@ -286,10 +344,14 @@ export class ParticleDirector {
   updateSettings(settings: AppSettings): void {
     const densityChanged = settings.gridDensity !== this.settings.gridDensity;
     const sparksDisabled = this.settings.sparksEnabled && !settings.sparksEnabled;
+    const ripplesDisabled = this.settings.ripplesEnabled && !settings.ripplesEnabled;
     this.settings = settings;
     if (sparksDisabled) {
       this.clearSparks();
       this.clearTreblePeaks();
+    }
+    if (ripplesDisabled) {
+      this.clearBassImpacts();
     }
     if (densityChanged) {
       this.effectiveDensity = settings.gridDensity;
@@ -320,6 +382,7 @@ export class ParticleDirector {
     this.sampleInput.motionSpeed = this.settings.motionSpeed;
     this.sampleInput.ripplesEnabled = this.settings.ripplesEnabled;
     this.updateTreblePeaks(features, elapsedTime);
+    const bassImpactFlash = this.updateBassImpacts(features, elapsedTime);
     for (let index = 0; index < this.frames.length; index += 1) {
       const frame = this.frames[index];
       this.sampleInput.u = frame.u;
@@ -365,6 +428,12 @@ export class ParticleDirector {
         1
       );
       this.color.setHex(mixThemeGradient(this.currentTheme, colorAmount));
+      const impactAmount = this.bassImpactSurface[index];
+      if (impactAmount > 0) {
+        this.bassImpactColor.setHex(this.bassImpactSurfaceColors[index]);
+        this.color.lerp(this.bassImpactColor, Math.min(0.92, impactAmount));
+        this.color.multiplyScalar(1 + impactAmount * 0.42);
+      }
       this.terrain.setColorAt(index, this.color);
     }
 
@@ -382,10 +451,13 @@ export class ParticleDirector {
       Math.cos(rig.azimuth) * rig.radius
     );
     this.camera.lookAt(0, rig.lookAtY, 0);
-    this.coreLight.intensity = 7 + features.bassEnergy * 22 + features.beatPulse * 10;
+    this.coreLight.intensity = 9 + features.bassEnergy * 24 + features.beatPulse * 11;
     this.coreLight.position.y = 18 + features.bassEnergy * 13;
     this.atmosphere.material.uniforms.intensity.value = 0.42 + features.trebleEnergy * 0.18;
-    this.bloomPass.strength = REACTOR_THEMES[this.currentTheme].bloom + features.trebleEnergy * 0.35;
+    this.bloomPass.strength = Math.min(
+      1.7,
+      REACTOR_THEMES[this.currentTheme].bloom + features.trebleEnergy * 0.3 + bassImpactFlash * 0.48
+    );
     this.composer.render();
     this.updateAdaptiveQuality(performance.now() - frameStart);
   }
@@ -407,6 +479,12 @@ export class ParticleDirector {
     this.sparks.material.dispose();
     this.trebleHalos.geometry.dispose();
     this.trebleHalos.material.dispose();
+    this.bassImpactBeamGeometry.dispose();
+    for (const beam of this.bassImpactBeams) {
+      beam.material.dispose();
+    }
+    this.bassImpactRings.geometry.dispose();
+    this.bassImpactRings.material.dispose();
     this.bloomPass.dispose();
     this.composer.dispose();
     this.renderer.dispose();
@@ -428,6 +506,9 @@ export class ParticleDirector {
     this.sparkleWeights = new Float32Array(count);
     this.treblePeakLift = new Float32Array(count);
     this.treblePeakWeights = new Float32Array(count);
+    this.bassImpactWeights = new Float32Array(count);
+    this.bassImpactSurface = new Float32Array(count);
+    this.bassImpactSurfaceColors = new Uint32Array(count);
     this.landWeights = new Float32Array(count);
     this.coastWeights = new Float32Array(count);
     this.oceanDepthWeights = new Float32Array(count);
@@ -439,7 +520,7 @@ export class ParticleDirector {
     const material = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       emissive: REACTOR_THEMES[this.currentTheme].base,
-      emissiveIntensity: 0.52,
+      emissiveIntensity: 0.72,
       metalness: 0.58,
       roughness: 0.28
     });
@@ -455,6 +536,11 @@ export class ParticleDirector {
       this.landWeights[index] = biome.land;
       this.coastWeights[index] = biome.coast;
       this.oceanDepthWeights[index] = biome.oceanDepth;
+      this.bassImpactWeights[index] = clampFinite(
+        biome.land * 0.78 + biome.coast * 0.58 + (1 - biome.oceanDepth) * 0.08,
+        0,
+        1
+      );
       this.cellWidthsX[index] = dimensions.x;
       this.cellWidthsZ[index] = dimensions.z;
       this.tangent.fromArray(frame.tangent);
@@ -479,6 +565,240 @@ export class ParticleDirector {
     }
     this.planetGroup.add(this.terrain);
     this.clearTreblePeaks();
+    this.clearBassImpacts();
+  }
+
+  private createBassImpactBeams(): THREE.Mesh<THREE.CylinderGeometry, THREE.ShaderMaterial>[] {
+    return Array.from({ length: MAX_BASS_IMPACTS }, () => {
+      const beam = new THREE.Mesh(this.bassImpactBeamGeometry, createBassBeamMaterial());
+      beam.frustumCulled = false;
+      beam.renderOrder = 4;
+      beam.visible = false;
+      return beam;
+    });
+  }
+
+  private createBassImpactRings(): THREE.InstancedMesh<THREE.RingGeometry, THREE.MeshBasicMaterial> {
+    const geometry = new THREE.RingGeometry(0.82, 1, 64);
+    const material = new THREE.MeshBasicMaterial({
+      blending: THREE.AdditiveBlending,
+      color: 0xffffff,
+      depthWrite: false,
+      opacity: 0.96,
+      side: THREE.DoubleSide,
+      transparent: true,
+      vertexColors: true
+    });
+    const rings = new THREE.InstancedMesh(geometry, material, MAX_BASS_IMPACTS * 2);
+    rings.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    rings.count = 0;
+    rings.frustumCulled = false;
+    rings.renderOrder = 3;
+    rings.visible = false;
+    return rings;
+  }
+
+  private createBassImpactLights(): THREE.PointLight[] {
+    return Array.from({ length: MAX_BASS_IMPACTS }, () => {
+      const light = new THREE.PointLight(0xffffff, 0, 38, 2);
+      light.visible = false;
+      return light;
+    });
+  }
+
+  private updateBassImpacts(features: AudioFeatures, elapsed: number): number {
+    this.bassImpactSurface.fill(0);
+    let ringCount = 0;
+    let maxFlash = 0;
+
+    for (let slot = 0; slot < MAX_BASS_IMPACTS; slot += 1) {
+      const startTime = this.bassImpactStartTimes[slot];
+      if (startTime < 0) {
+        this.bassImpactBeams[slot].visible = false;
+        this.bassImpactLights[slot].visible = false;
+        continue;
+      }
+      if (elapsed < startTime) {
+        this.retireBassImpact(slot);
+        continue;
+      }
+      sampleBassImpactEnvelope(elapsed - startTime, this.bassImpactEnvelope);
+      if (!this.bassImpactEnvelope.alive) {
+        this.retireBassImpact(slot);
+        continue;
+      }
+      const center = this.bassImpactCenters[slot];
+      const frame = this.frames[center];
+      if (!frame) {
+        this.retireBassImpact(slot);
+        continue;
+      }
+
+      const height = this.heights[center] ?? 0.2;
+      const surfaceDistance = SURFACE_OFFSET + height + 0.1;
+      this.bassImpactNormal.fromArray(frame.normal);
+      const beam = this.bassImpactBeams[slot];
+      const beamLength = 18 + this.bassImpactEnvelope.flash * 5;
+      const fallingOffset = (1 - this.bassImpactEnvelope.beamProgress) * 22;
+      beam.position.set(
+        frame.position[0] + frame.normal[0] * (surfaceDistance + fallingOffset + beamLength * 0.5),
+        frame.position[1] + frame.normal[1] * (surfaceDistance + fallingOffset + beamLength * 0.5),
+        frame.position[2] + frame.normal[2] * (surfaceDistance + fallingOffset + beamLength * 0.5)
+      );
+      beam.quaternion.setFromUnitVectors(this.bassBeamAxis, this.bassImpactNormal);
+      const beamRadius = 0.28 + this.bassImpactEnvelope.flash * 0.46;
+      beam.scale.set(beamRadius, beamLength, beamRadius);
+      beam.material.uniforms.opacity.value = Math.min(
+        1,
+        this.bassImpactEnvelope.beamOpacity + this.bassImpactEnvelope.flash * 0.85
+      );
+      beam.visible = beam.material.uniforms.opacity.value > 0.01;
+
+      const light = this.bassImpactLights[slot];
+      light.position.set(
+        frame.position[0] + frame.normal[0] * (surfaceDistance + 0.8),
+        frame.position[1] + frame.normal[1] * (surfaceDistance + 0.8),
+        frame.position[2] + frame.normal[2] * (surfaceDistance + 0.8)
+      );
+      light.intensity = this.bassImpactEnvelope.flash * 34
+        + this.bassImpactEnvelope.ringOpacity * 4.5;
+      light.visible = light.intensity > 0.02;
+      maxFlash = Math.max(maxFlash, this.bassImpactEnvelope.flash);
+
+      if (this.bassImpactEnvelope.ringOpacity > 0 && ringCount + 1 < MAX_BASS_IMPACTS * 2) {
+        const ringProgress = this.bassImpactEnvelope.ringProgress;
+        this.bassRingDummy.position.copy(light.position);
+        this.bassRingDummy.quaternion.setFromUnitVectors(this.bassRingAxis, this.bassImpactNormal);
+        this.bassRingDummy.scale.setScalar(0.7 + ringProgress * 9.5);
+        this.bassRingDummy.updateMatrix();
+        this.bassImpactRings.setMatrixAt(ringCount, this.bassRingDummy.matrix);
+        this.bassImpactColor
+          .setHex(this.bassImpactStartColors[slot])
+          .multiplyScalar(this.bassImpactEnvelope.ringOpacity);
+        this.bassImpactRings.setColorAt(ringCount, this.bassImpactColor);
+        ringCount += 1;
+
+        this.bassRingDummy.scale.setScalar(1.1 + ringProgress * 13.5);
+        this.bassRingDummy.updateMatrix();
+        this.bassImpactRings.setMatrixAt(ringCount, this.bassRingDummy.matrix);
+        this.bassImpactColor
+          .setHex(this.bassImpactEndColors[slot])
+          .multiplyScalar(this.bassImpactEnvelope.ringOpacity * 0.82);
+        this.bassImpactRings.setColorAt(ringCount, this.bassImpactColor);
+        ringCount += 1;
+      }
+      this.writeBassSurfaceWave(slot);
+    }
+
+    this.bassImpactRings.count = ringCount;
+    this.bassImpactRings.visible = ringCount > 0;
+    if (ringCount > 0) {
+      this.bassImpactRings.instanceMatrix.needsUpdate = true;
+      if (this.bassImpactRings.instanceColor) {
+        this.bassImpactRings.instanceColor.needsUpdate = true;
+      }
+    }
+
+    const decision = advanceBassImpact(
+      this.bassImpactState,
+      features.bassEnergy,
+      elapsed,
+      this.settings.ripplesEnabled,
+      this.bassImpactDecision
+    );
+    if (decision.trigger) {
+      const center = selectBassImpactIndex(
+        this.bassImpactWeights,
+        this.gridSize,
+        decision.state.pulseIndex * 37,
+        this.bassImpactCenters,
+        Math.max(5, this.gridSize * 0.16)
+      );
+      if (center >= 0) {
+        const slot = this.bassImpactCursor;
+        this.bassImpactCursor = (this.bassImpactCursor + 1) % MAX_BASS_IMPACTS;
+        const palette = selectBassImpactPalette(this.currentTheme, decision.state.pulseIndex);
+        this.bassImpactCenters[slot] = center;
+        this.bassImpactStartTimes[slot] = elapsed;
+        this.bassImpactStartColors[slot] = palette.start;
+        this.bassImpactEndColors[slot] = palette.end;
+        this.bassImpactRingColors[slot] = palette.ring;
+        const beamMaterial = this.bassImpactBeams[slot].material;
+        beamMaterial.uniforms.startColor.value.setHex(palette.start);
+        beamMaterial.uniforms.endColor.value.setHex(palette.end);
+        this.bassImpactLights[slot].color.setHex(palette.ring);
+      }
+    }
+    return maxFlash;
+  }
+
+  private writeBassSurfaceWave(slot: number): void {
+    if (this.bassImpactEnvelope.surfaceWave <= 0 || this.gridSize <= 0) {
+      return;
+    }
+    const center = this.bassImpactCenters[slot];
+    if (center < 0) {
+      return;
+    }
+    const centerRow = Math.floor(center / this.gridSize);
+    const centerColumn = center % this.gridSize;
+    const radius = this.bassImpactEnvelope.ringProgress * this.gridSize * 0.3;
+    const band = Math.max(1.6, this.gridSize * 0.018);
+    const extent = Math.ceil(radius + band);
+    const rowStart = Math.max(0, centerRow - extent);
+    const rowEnd = Math.min(this.gridSize - 1, centerRow + extent);
+    const columnStart = Math.max(0, centerColumn - extent);
+    const columnEnd = Math.min(this.gridSize - 1, centerColumn + extent);
+    const waveColor = mixHexColors(
+      this.bassImpactStartColors[slot],
+      this.bassImpactEndColors[slot],
+      this.bassImpactEnvelope.ringProgress
+    );
+
+    for (let row = rowStart; row <= rowEnd; row += 1) {
+      for (let column = columnStart; column <= columnEnd; column += 1) {
+        const distance = Math.hypot(row - centerRow, column - centerColumn);
+        const bandDistance = Math.abs(distance - radius);
+        if (bandDistance > band) {
+          continue;
+        }
+        const influence = (1 - bandDistance / band) * this.bassImpactEnvelope.surfaceWave;
+        const index = row * this.gridSize + column;
+        if (influence > this.bassImpactSurface[index]) {
+          this.bassImpactSurface[index] = influence;
+          this.bassImpactSurfaceColors[index] = waveColor;
+        }
+      }
+    }
+  }
+
+  private clearBassImpacts(): void {
+    this.bassImpactState.armed = true;
+    this.bassImpactState.lastTriggerAt = -0.45;
+    this.bassImpactState.pulseIndex = 0;
+    this.bassImpactCenters.fill(-1);
+    this.bassImpactStartTimes.fill(-1);
+    this.bassImpactStartColors.fill(0);
+    this.bassImpactEndColors.fill(0);
+    this.bassImpactRingColors.fill(0);
+    this.bassImpactSurface.fill(0);
+    this.bassImpactSurfaceColors.fill(0);
+    this.bassImpactCursor = 0;
+    for (let slot = 0; slot < MAX_BASS_IMPACTS; slot += 1) {
+      this.bassImpactBeams[slot].visible = false;
+      this.bassImpactLights[slot].visible = false;
+      this.bassImpactLights[slot].intensity = 0;
+    }
+    this.bassImpactRings.count = 0;
+    this.bassImpactRings.visible = false;
+  }
+
+  private retireBassImpact(slot: number): void {
+    this.bassImpactCenters[slot] = -1;
+    this.bassImpactStartTimes[slot] = -1;
+    this.bassImpactBeams[slot].visible = false;
+    this.bassImpactLights[slot].visible = false;
+    this.bassImpactLights[slot].intensity = 0;
   }
 
   private createTrebleHalos(): THREE.InstancedMesh<THREE.RingGeometry, THREE.MeshBasicMaterial> {
@@ -841,6 +1161,48 @@ function createAtmosphereMaterial(): THREE.ShaderMaterial {
       }
     `
   });
+}
+
+function createBassBeamMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    transparent: true,
+    toneMapped: false,
+    uniforms: {
+      startColor: { value: new THREE.Color(0x35d8ff) },
+      endColor: { value: new THREE.Color(0x8b3dff) },
+      opacity: { value: 0 }
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 startColor;
+      uniform vec3 endColor;
+      uniform float opacity;
+      varying vec2 vUv;
+      void main() {
+        float edge = smoothstep(0.0, 0.16, vUv.y) * (1.0 - smoothstep(0.78, 1.0, vUv.y));
+        float core = pow(max(0.0, sin(vUv.x * 3.14159265)), 14.0);
+        vec3 gradient = mix(endColor, startColor, vUv.y);
+        vec3 color = mix(gradient, vec3(1.0), core * 0.82);
+        gl_FragColor = vec4(color, opacity * edge * (0.52 + core * 0.48));
+      }
+    `
+  });
+}
+
+function mixHexColors(start: number, end: number, amount: number): number {
+  const t = clampFinite(amount, 0, 1);
+  const mixChannel = (shift: number) => Math.round(
+    ((start >> shift) & 0xff) + (((end >> shift) & 0xff) - ((start >> shift) & 0xff)) * t
+  );
+  return (mixChannel(16) << 16) | (mixChannel(8) << 8) | mixChannel(0);
 }
 
 function seeded(index: number, salt: number): number {
