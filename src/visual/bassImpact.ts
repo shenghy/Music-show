@@ -40,9 +40,9 @@ const THEME_PALETTE_OFFSETS: Record<ReactorTheme, number> = {
   magma: 1
 };
 
-const ENGAGE = 0.5;
-const RELEASE = 0.32;
-const COOLDOWN = 0.45;
+const ENGAGE = 0.25;
+const RELEASE = 0.18;
+const COOLDOWN = 0.28;
 const IMPACT_AT = 0.18;
 const FLASH_END = 0.26;
 const EXPIRES_AT = 0.9;
@@ -76,7 +76,10 @@ export function advanceBassImpact(
     state.armed = true;
     return result;
   }
-  if (!state.armed || energy < ENGAGE || time - state.lastTriggerAt + Number.EPSILON * 8 < COOLDOWN) {
+  if (state.armed && energy < ENGAGE) {
+    return result;
+  }
+  if (time - state.lastTriggerAt + Number.EPSILON * 8 < COOLDOWN) {
     return result;
   }
 
