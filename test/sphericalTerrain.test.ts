@@ -110,6 +110,19 @@ describe('spherical terrain sampling', () => {
     expect(greatCircleDistance([2, 0, 0], [0, 3, 0])).toBeCloseTo(Math.PI / 2, 12);
   });
 
+  it('keeps great-circle distances stable for extreme and degenerate vectors', () => {
+    expect(greatCircleDistance(
+      [Number.MAX_VALUE, 0, 0],
+      [0, Number.MAX_VALUE, 0]
+    )).toBeCloseTo(Math.PI / 2, 12);
+    expect(greatCircleDistance(
+      [Number.MIN_VALUE, 0, 0],
+      [0, Number.MIN_VALUE, 0]
+    )).toBeCloseTo(Math.PI / 2, 12);
+    expect(greatCircleDistance([0, 0, 0], [1, 0, 0])).toBe(Math.PI);
+    expect(greatCircleDistance([Number.NaN, 0, 0], [1, 0, 0])).toBe(Math.PI);
+  });
+
   it('lifts the bass hotspot more than the far hemisphere', () => {
     const hotspot = mapSphericalTerrainSample(terrainInput({ bass: 1 }));
     const farSide = mapSphericalTerrainSample(terrainInput({
@@ -135,6 +148,18 @@ describe('spherical terrain sampling', () => {
     expect(enabled.bassLift).toBeCloseTo(disabled.bassLift, 12);
   });
 
+  it('uses the full response-radius control range', () => {
+    const input = terrainInput({
+      normal: [0, 1, 0],
+      bass: 1,
+      ripplesEnabled: false
+    });
+    const radiusOne = mapSphericalTerrainSample({ ...input, responseRadius: 1 });
+    const radiusOneAndHalf = mapSphericalTerrainSample({ ...input, responseRadius: 1.5 });
+
+    expect(radiusOneAndHalf.bassLift).toBeGreaterThan(radiusOne.bassLift);
+  });
+
   it('forms different mid ridges along different spherical directions', () => {
     const spectrum = Array.from({ length: 32 }, (_, index) =>
       index >= 9 && index <= 17 ? 1 : 0
@@ -158,6 +183,37 @@ describe('spherical terrain sampling', () => {
     expect(Math.abs(first.midLift - second.midLift)).toBeGreaterThan(0.02);
   });
 
+  it('derives mid direction from the normal across seams and at poles', () => {
+    const spectrum = Array.from({ length: 32 }, (_, index) => index / 31);
+    const seamStart = mapSphericalTerrainSample(terrainInput({
+      u: 0,
+      normal: [1, 0, 0],
+      mid: 1,
+      spectrum
+    }));
+    const seamEnd = mapSphericalTerrainSample(terrainInput({
+      u: 1,
+      normal: [1, 0, 0],
+      mid: 1,
+      spectrum
+    }));
+    const poleA = mapSphericalTerrainSample(terrainInput({
+      u: 0.1,
+      normal: [0, 1, 0],
+      mid: 1,
+      spectrum
+    }));
+    const poleB = mapSphericalTerrainSample(terrainInput({
+      u: 0.8,
+      normal: [0, 1, 0],
+      mid: 1,
+      spectrum
+    }));
+
+    expect(seamStart.midLift).toBeCloseTo(seamEnd.midLift, 12);
+    expect(poleA.midLift).toBeCloseTo(poleB.midLift, 12);
+  });
+
   it('uses the spectrum local to the surface direction for sparkle', () => {
     const localSpectrum = Array.from({ length: 32 }, (_, index) =>
       index >= 23 && index <= 25 ? 1 : 0
@@ -165,13 +221,23 @@ describe('spherical terrain sampling', () => {
     const remoteSpectrum = Array.from({ length: 32 }, (_, index) =>
       index >= 2 && index <= 4 ? 1 : 0
     );
-    const input = terrainInput({ u: 0.75, v: 0.5, treble: 2 });
+    const input = terrainInput({ u: 0.75, v: 0.5, normal: [0, 0, -1], treble: 2 });
     const local = mapSphericalTerrainSample({ ...input, spectrum: localSpectrum });
     const remote = mapSphericalTerrainSample({ ...input, spectrum: remoteSpectrum });
 
     expect(local.sparkle).toBeGreaterThan(remote.sparkle);
     expect(local.sparkle).toBeGreaterThanOrEqual(0);
     expect(local.sparkle).toBeLessThanOrEqual(1);
+  });
+
+  it('wraps the local sparkle band evenly across the spectrum seam', () => {
+    const seamEnergy = Array.from({ length: 32 }, (_, index) => index === 31 ? 1 : 0);
+    const remoteEnergy = Array.from({ length: 32 }, (_, index) => index === 16 ? 1 : 0);
+    const input = terrainInput({ u: 0, normal: [1, 0, 0], treble: 1 });
+    const wrapped = mapSphericalTerrainSample({ ...input, spectrum: seamEnergy });
+    const remote = mapSphericalTerrainSample({ ...input, spectrum: remoteEnergy });
+
+    expect(wrapped.sparkle).toBeGreaterThan(remote.sparkle);
   });
 
   it('keeps a finite subtle breathing height without music', () => {
@@ -192,7 +258,7 @@ describe('spherical terrain sampling', () => {
     }
   });
 
-  it('keeps every output finite and non-negative for extreme numeric input', () => {
+  it('clamps extreme audio and controls to finite meaningful output bounds', () => {
     const sample = mapSphericalTerrainSample(terrainInput({
       bass: Number.MAX_VALUE,
       mid: Number.MAX_VALUE,
@@ -204,6 +270,8 @@ describe('spherical terrain sampling', () => {
     for (const value of Object.values(sample)) {
       expect(Number.isFinite(value)).toBe(true);
       expect(value).toBeGreaterThanOrEqual(0);
+      expect(value).toBeLessThanOrEqual(3);
     }
+    expect(sample.height).toBeLessThanOrEqual(3);
   });
 });

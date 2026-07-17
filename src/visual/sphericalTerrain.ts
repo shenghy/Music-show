@@ -79,19 +79,18 @@ export function createSphereFrames(gridSize: number, radius: number): SphereFram
 }
 
 export function greatCircleDistance(left: Vec3Tuple, right: Vec3Tuple): number {
-  const leftLength = Math.hypot(left[0], left[1], left[2]);
-  const rightLength = Math.hypot(right[0], right[1], right[2]);
-  const denominator = leftLength * rightLength;
+  const leftUnit = normalizeDirection(left);
+  const rightUnit = normalizeDirection(right);
 
-  if (!Number.isFinite(denominator) || denominator <= Number.EPSILON) {
-    return 0;
+  if (leftUnit === undefined || rightUnit === undefined) {
+    return Math.PI;
   }
 
   const cosine = (
-    left[0] * right[0]
-    + left[1] * right[1]
-    + left[2] * right[2]
-  ) / denominator;
+    leftUnit[0] * rightUnit[0]
+    + leftUnit[1] * rightUnit[1]
+    + leftUnit[2] * rightUnit[2]
+  );
   return Math.acos(clamp(cosine, -1, 1));
 }
 
@@ -99,14 +98,15 @@ export function mapSphericalTerrainSample(input: SphericalTerrainInput): Terrain
   const u = finiteOr(input.u, 0);
   const v = finiteOr(input.v, 0);
   const elapsed = finiteOr(input.elapsed, 0);
-  const sensitivity = Math.max(0, finiteOr(input.sensitivity, 1));
-  const responseRadius = clamp(finiteOr(input.responseRadius, 0.85), 0, 1);
-  const motionSpeed = Math.max(0, finiteOr(input.motionSpeed, 1));
-  const bass = Math.max(0, finiteOr(input.bass, 0));
-  const mid = Math.max(0, finiteOr(input.mid, 0));
-  const treble = Math.max(0, finiteOr(input.treble, 0));
+  const sensitivity = clamp(finiteOr(input.sensitivity, 1), 0.4, 2);
+  const responseRadius = clamp(finiteOr(input.responseRadius, 0.85), 0.3, 1.5);
+  const motionSpeed = clamp(finiteOr(input.motionSpeed, 1), 0.25, 2);
+  const bass = clamp(finiteOr(input.bass, 0), 0, 1);
+  const mid = clamp(finiteOr(input.mid, 0), 0, 1);
+  const treble = clamp(finiteOr(input.treble, 0), 0, 1);
   const hotspotNormal = input.hotspotNormal ?? [0, 1, 0];
   const distance = greatCircleDistance(input.normal, hotspotNormal);
+  const coordinates = sphericalCoordinates(input.normal);
 
   const hotspotWidth = 0.35 + responseRadius * 0.9;
   const bassEnvelope = Math.exp(-Math.pow(distance / hotspotWidth, 2));
@@ -117,21 +117,23 @@ export function mapSphericalTerrainSample(input: SphericalTerrainInput): Terrain
     : bass * Math.exp(-distance * 0.55)
       * (0.025 + 0.12 * (0.5 + 0.5 * Math.sin(ripplePhase)));
 
-  const directionalCoordinate = wrap01(u * 0.72 + v * 0.28);
+  const directionalCoordinate = wrap01(
+    coordinates.longitude * 0.72 + coordinates.latitude * 0.28
+  );
   const midBandCenter = 0.18 + directionalCoordinate * 0.52;
   const midEnergy = finiteOr(
     sampleFrequencyRange(input.spectrum, midBandCenter - 0.045, midBandCenter + 0.045),
     0
   );
   const ridgeWave = 0.5 + 0.5 * Math.sin(
-    u * Math.PI * 6
-    + v * Math.PI * 4
+    coordinates.longitude * Math.PI * 6
+    + coordinates.latitude * Math.PI * 4
     + elapsed * motionSpeed * 1.8
   );
   const midLift = mid * (0.1 + midEnergy * 0.9) * (0.25 + ridgeWave * 0.75);
 
   const sparkleEnergy = finiteOr(
-    sampleFrequencyRange(input.spectrum, wrap01(u) - 0.04, wrap01(u) + 0.04),
+    sampleCircularFrequencyRange(input.spectrum, coordinates.longitude, 0.08),
     0
   );
   const sparkle = clamp(treble * (0.12 + sparkleEnergy * 0.88), 0, 1);
@@ -141,11 +143,69 @@ export function mapSphericalTerrainSample(input: SphericalTerrainInput): Terrain
   const height = breathing + (bassLift + midLift + ripple) * sensitivity;
 
   return {
-    height: finiteNonNegative(height),
-    bassLift: finiteNonNegative(bassLift),
-    midLift: finiteNonNegative(midLift),
+    height: clamp(finiteOr(height, 0), 0, 3),
+    bassLift,
+    midLift,
     sparkle
   };
+}
+
+function normalizeDirection(vector: Vec3Tuple): Vec3Tuple | undefined {
+  const scale = Math.max(Math.abs(vector[0]), Math.abs(vector[1]), Math.abs(vector[2]));
+  if (!Number.isFinite(scale) || scale === 0) {
+    return undefined;
+  }
+
+  const scaled: Vec3Tuple = [vector[0] / scale, vector[1] / scale, vector[2] / scale];
+  const length = Math.hypot(scaled[0], scaled[1], scaled[2]);
+  if (!Number.isFinite(length) || length === 0) {
+    return undefined;
+  }
+  return [scaled[0] / length, scaled[1] / length, scaled[2] / length];
+}
+
+function sphericalCoordinates(normal: Vec3Tuple): { longitude: number; latitude: number } {
+  const unit = normalizeDirection(normal);
+  if (unit === undefined) {
+    return { longitude: 0, latitude: 0.5 };
+  }
+  return {
+    longitude: wrap01(Math.atan2(unit[2], unit[0]) / (Math.PI * 2)),
+    latitude: Math.acos(clamp(unit[1], -1, 1)) / Math.PI
+  };
+}
+
+function sampleCircularFrequencyRange(
+  bins: readonly number[],
+  center: number,
+  width: number
+): number {
+  const halfWidth = width / 2;
+  const start = center - halfWidth;
+  const end = center + halfWidth;
+  if (start < 0) {
+    return weightedRangeAverage(bins, 1 + start, 1, -start, 0, end, end, width);
+  }
+  if (end > 1) {
+    return weightedRangeAverage(bins, start, 1, 1 - start, 0, end - 1, end - 1, width);
+  }
+  return sampleFrequencyRange(bins, start, end);
+}
+
+function weightedRangeAverage(
+  bins: readonly number[],
+  firstStart: number,
+  firstEnd: number,
+  firstWeight: number,
+  secondStart: number,
+  secondEnd: number,
+  secondWeight: number,
+  totalWeight: number
+): number {
+  return (
+    sampleFrequencyRange(bins, firstStart, firstEnd) * firstWeight
+    + sampleFrequencyRange(bins, secondStart, secondEnd) * secondWeight
+  ) / totalWeight;
 }
 
 function finiteOr(value: number | undefined, fallback: number): number {
@@ -154,13 +214,6 @@ function finiteOr(value: number | undefined, fallback: number): number {
 
 function wrap01(value: number): number {
   return ((value % 1) + 1) % 1;
-}
-
-function finiteNonNegative(value: number): number {
-  if (Number.isNaN(value) || value <= 0) {
-    return 0;
-  }
-  return Number.isFinite(value) ? value : Number.MAX_VALUE;
 }
 
 function clamp(value: number, min: number, max: number): number {
