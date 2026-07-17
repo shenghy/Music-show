@@ -1,0 +1,52 @@
+import { describe, expect, it } from 'vitest';
+import {
+  createGridMotionSeed,
+  sampleBassDrumhead,
+  sampleLocalGridPulse
+} from '../src/visual/musicGridMotion';
+
+describe('bass drumhead motion', () => {
+  it('is strongest at the center, fades toward the edge, and stays bounded', () => {
+    const center = sampleBassDrumhead(0, 0, 0.8);
+    const middle = sampleBassDrumhead(0.55, 0.35, 0.8);
+    const edge = sampleBassDrumhead(1, 1, 0.8);
+
+    expect(center).toBeGreaterThan(middle);
+    expect(middle).toBeGreaterThan(edge);
+    expect(sampleBassDrumhead(0, 0, 0)).toBe(0);
+    expect(sampleBassDrumhead(0, 0, 2)).toBeLessThanOrEqual(1);
+  });
+
+  it('sanitizes invalid drumhead inputs', () => {
+    const values = [
+      sampleBassDrumhead(Number.NaN, 0, 0.8),
+      sampleBassDrumhead(0, Number.POSITIVE_INFINITY, 0.8),
+      sampleBassDrumhead(0, 0, Number.NaN)
+    ];
+
+    expect(values.every(Number.isFinite)).toBe(true);
+    expect(values.every((value) => value >= 0 && value <= 1)).toBe(true);
+  });
+});
+
+describe('stable local grid motion', () => {
+  it('is deterministic and varies across cells', () => {
+    const a = createGridMotionSeed(4);
+    const b = createGridMotionSeed(5);
+
+    expect(a).toEqual(createGridMotionSeed(4));
+    expect(sampleLocalGridPulse(a, 0.7, 0.8, 2))
+      .not.toBe(sampleLocalGridPulse(b, 0.7, 0.8, 2));
+  });
+
+  it('stays silent without music and returns bounded motion with music', () => {
+    const seed = createGridMotionSeed(11);
+    expect(sampleLocalGridPulse(seed, 0, 0, 3)).toBe(0);
+
+    const samples = Array.from({ length: 24 }, (_, index) =>
+      sampleLocalGridPulse(seed, 0.72, 0.9, index * 0.13)
+    );
+    expect(samples.some((value) => value > 0)).toBe(true);
+    expect(samples.every((value) => Number.isFinite(value) && value >= 0 && value <= 1)).toBe(true);
+  });
+});
