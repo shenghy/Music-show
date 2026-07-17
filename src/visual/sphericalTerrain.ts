@@ -45,8 +45,40 @@ export type PlanetBiome = {
 
 const SPHERE_CELL_GAP = 0.7;
 const NORTH_POLE: Vec3Tuple = [0, 1, 0];
-const HORIZON_AZIMUTH_START = Math.PI / 6;
-const HORIZON_AZIMUTH_SPAN = Math.PI * 2 / 3;
+
+export type HorizonPatchGeometry = {
+  readonly radius: number;
+  readonly surfaceWidth: number;
+  readonly surfaceDepth: number;
+  readonly azimuthStart: number;
+  readonly azimuthSpan: number;
+  readonly polarSpan: number;
+};
+
+export function getCircularSag(radius: number, chordWidth: number): number {
+  if (!Number.isFinite(radius) || radius <= 0 || !Number.isFinite(chordWidth)
+    || chordWidth <= 0 || chordWidth >= radius * 2) {
+    throw new RangeError('radius and chordWidth must define a finite circle chord');
+  }
+  return radius - Math.sqrt(radius * radius - chordWidth * chordWidth / 4);
+}
+
+export function getHorizonPatchGeometry(radius: number): HorizonPatchGeometry {
+  if (!Number.isFinite(radius) || radius <= 60) {
+    throw new RangeError('radius must be a finite number greater than 60');
+  }
+  const surfaceWidth = 120;
+  const surfaceDepth = 96;
+  const azimuthSpan = surfaceWidth / radius;
+  return {
+    radius,
+    surfaceWidth,
+    surfaceDepth,
+    azimuthStart: Math.PI / 2 - azimuthSpan / 2,
+    azimuthSpan,
+    polarSpan: surfaceDepth / radius
+  };
+}
 
 export function createSphereFrames(gridSize: number, radius: number): SphereFrame[] {
   if (!Number.isFinite(gridSize) || !Number.isInteger(gridSize) || gridSize <= 0) {
@@ -100,34 +132,33 @@ export function createSphereFrames(gridSize: number, radius: number): SphereFram
 /** Samples an upper spherical patch whose visible crop reads as one globe arc. */
 export function createHorizonPatchFrames(gridSize: number, radius: number): SphereFrame[] {
   validateSphereArguments(gridSize, radius);
+  const geometry = getHorizonPatchGeometry(radius);
   const frames: SphereFrame[] = [];
-  const polarSpan = Math.PI / 2;
 
-  for (let latitudeIndex = 0; latitudeIndex < gridSize; latitudeIndex += 1) {
-    const polarAngle = (latitudeIndex + 0.5) / gridSize * polarSpan;
-    const v = polarAngle / Math.PI;
-    const sinPolar = Math.sin(polarAngle);
-    const cosPolar = Math.cos(polarAngle);
+  for (let depthIndex = 0; depthIndex < gridSize; depthIndex += 1) {
+    const v = (depthIndex + 0.5) / gridSize;
+    const z = (v - 0.5) * geometry.surfaceDepth;
 
-    for (let longitudeIndex = 0; longitudeIndex < gridSize; longitudeIndex += 1) {
-      const azimuth = HORIZON_AZIMUTH_START
-        + (longitudeIndex + 0.5) / gridSize * HORIZON_AZIMUTH_SPAN;
-      const u = azimuth / (Math.PI * 2);
-      const sinAzimuth = Math.sin(azimuth);
-      const cosAzimuth = Math.cos(azimuth);
-      const normal: Vec3Tuple = [
-        sinPolar * cosAzimuth,
-        cosPolar,
-        sinPolar * sinAzimuth
+    for (let widthIndex = 0; widthIndex < gridSize; widthIndex += 1) {
+      const u = (widthIndex + 0.5) / gridSize;
+      const x = (u - 0.5) * geometry.surfaceWidth;
+      const y = Math.sqrt(Math.max(0, radius * radius - x * x - z * z));
+      const normal: Vec3Tuple = [x / radius, y / radius, z / radius];
+      const tangentLength = Math.hypot(normal[0], normal[1]) || 1;
+      const tangent: Vec3Tuple = [normal[1] / tangentLength, -normal[0] / tangentLength, 0];
+      const bitangent: Vec3Tuple = [
+        normal[1] * tangent[2] - normal[2] * tangent[1],
+        normal[2] * tangent[0] - normal[0] * tangent[2],
+        normal[0] * tangent[1] - normal[1] * tangent[0]
       ];
       frames.push({
-        position: [normal[0] * radius, normal[1] * radius, normal[2] * radius],
+        position: [x, y, z],
         normal,
-        tangent: [-sinAzimuth, 0, cosAzimuth],
-        bitangent: [cosPolar * cosAzimuth, -sinPolar, cosPolar * sinAzimuth],
+        tangent,
+        bitangent,
         u,
         v,
-        hotspotDistance: polarAngle
+        hotspotDistance: v * Math.PI / 2
       });
     }
   }
@@ -140,13 +171,25 @@ export function getHorizonPatchCellDimensions(
   radius: number
 ): SphereCellDimensions {
   validateSphereArguments(gridSize, radius);
-  const polarAngle = clamp(frame.v, Number.EPSILON, 0.5 - Number.EPSILON) * Math.PI;
-  const angularStep = HORIZON_AZIMUTH_SPAN / gridSize;
+  const geometry = getHorizonPatchGeometry(radius);
   const gap = 0.78;
   return {
-    x: Math.max(radius * angularStep * 0.06, radius * angularStep * Math.sin(polarAngle) * gap),
-    z: radius * Math.PI / 2 / gridSize * gap
+    x: geometry.surfaceWidth / gridSize * gap,
+    z: geometry.surfaceDepth / gridSize * gap
   };
+}
+
+export function mapHorizonCoordinatesToNormal(u: number, v: number): Vec3Tuple {
+  const safeU = clamp(finiteOr(u, 0.5), 0, 1);
+  const safeV = clamp(finiteOr(v, 0.5), 0, 1);
+  const azimuth = Math.PI / 6 + safeU * Math.PI * 2 / 3;
+  const polarAngle = safeV * Math.PI / 2;
+  const sinPolar = Math.sin(polarAngle);
+  return [
+    sinPolar * Math.cos(azimuth),
+    Math.cos(polarAngle),
+    sinPolar * Math.sin(azimuth)
+  ];
 }
 
 /** Deterministic multi-frequency field used as an original, map-like biome mask. */

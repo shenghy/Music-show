@@ -2,10 +2,13 @@ import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
   createHorizonPatchFrames,
   createSphereFrames,
+  getCircularSag,
+  getHorizonPatchGeometry,
   getHorizonPatchCellDimensions,
   getSphereCellDimensions,
   greatCircleDistance,
   mapSphericalTerrainSample,
+  mapHorizonCoordinatesToNormal,
   sampleProceduralEarth,
   type SphericalTerrainInput
 } from '../src/visual/sphericalTerrain';
@@ -41,24 +44,43 @@ const terrainInput = (
 });
 
 describe('spherical terrain sampling', () => {
+  it('limits the approved horizon sag to about 3.5 percent of its width', () => {
+    const geometry = getHorizonPatchGeometry(430);
+    const sag = getCircularSag(geometry.radius, geometry.surfaceWidth);
+
+    expect(sag / geometry.surfaceWidth).toBeCloseTo(0.035, 2);
+    expect(geometry.azimuthSpan).toBeLessThan(0.3);
+    expect(geometry.polarSpan).toBeLessThan(0.25);
+  });
+
+  it('keeps render angles shallow while preserving full map coordinates', () => {
+    const frames = createHorizonPatchFrames(48, 430);
+
+    expect(Math.max(...frames.map((frame) => frame.u))).toBeGreaterThan(0.98);
+    expect(Math.max(...frames.map((frame) => frame.v))).toBeGreaterThan(0.98);
+    expect(Math.min(...frames.map((frame) => frame.normal[1]))).toBeGreaterThan(0.97);
+    const mapNormals = frames.map((frame) => mapHorizonCoordinatesToNormal(frame.u, frame.v));
+    expect(mapNormals.some((normal) => normal[1] < 0.1)).toBe(true);
+  });
+
   it('creates only a deterministic upper horizon patch', () => {
-    const frames = createHorizonPatchFrames(12, 60);
+    const frames = createHorizonPatchFrames(12, 430);
 
     expect(frames).toHaveLength(144);
-    expect(createHorizonPatchFrames(12, 60)).toEqual(frames);
+    expect(createHorizonPatchFrames(12, 430)).toEqual(frames);
     for (const frame of frames) {
-      expect(length(frame.position)).toBeCloseTo(60, 10);
+      expect(length(frame.position)).toBeCloseTo(430, 10);
       expect(frame.normal[1]).toBeGreaterThan(0);
-      expect(frame.u).toBeGreaterThan(1 / 12);
-      expect(frame.u).toBeLessThan(5 / 12);
+      expect(frame.u).toBeGreaterThan(0);
+      expect(frame.u).toBeLessThan(1);
       expect(frame.v).toBeGreaterThan(0);
-      expect(frame.v).toBeLessThan(0.5);
+      expect(frame.v).toBeLessThan(1);
     }
   });
 
   it('generates deterministic land, ocean, and bright coastline regions', () => {
-    const biomes = createHorizonPatchFrames(48, 60).map((frame) =>
-      sampleProceduralEarth(frame.normal)
+    const biomes = createHorizonPatchFrames(48, 430).map((frame) =>
+      sampleProceduralEarth(mapHorizonCoordinatesToNormal(frame.u, frame.v))
     );
 
     expect(sampleProceduralEarth([0.25, 0.9, 0.35]))
@@ -72,14 +94,14 @@ describe('spherical terrain sampling', () => {
     }
   });
 
-  it('keeps horizon-patch cells positive and narrows them toward the pole', () => {
-    const frames = createHorizonPatchFrames(48, 60);
-    const polar = getHorizonPatchCellDimensions(frames[0], 48, 60);
-    const lowerLatitude = getHorizonPatchCellDimensions(frames.at(-1)!, 48, 60);
+  it('keeps shallow horizon cells positive and uniformly dense', () => {
+    const frames = createHorizonPatchFrames(48, 430);
+    const polar = getHorizonPatchCellDimensions(frames[0], 48, 430);
+    const lowerLatitude = getHorizonPatchCellDimensions(frames.at(-1)!, 48, 430);
 
     expect(polar.x).toBeGreaterThan(0);
     expect(polar.z).toBeGreaterThan(0);
-    expect(lowerLatitude.x).toBeGreaterThan(polar.x);
+    expect(lowerLatitude.x).toBeCloseTo(polar.x, 12);
     expect(lowerLatitude.z).toBeCloseTo(polar.z, 12);
   });
 
