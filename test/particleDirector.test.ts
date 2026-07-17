@@ -3,10 +3,14 @@ import {
   getBassImpactCapacity,
   getFireworkParticleCapacity,
   getGridSizeForDensity,
+  getGridColumnProportions,
   getHorizonCameraRig,
   getPlanetSceneGeometry,
   getPixelRatioCap,
   getTrebleHaloCapacity,
+  getStageDustCapacity,
+  getStageLightCount,
+  getVisibleStageLightMeshCount,
   getTopLightConfig,
   getUniformGridBaseHeight,
   lowerGridDensity,
@@ -44,13 +48,23 @@ describe('planet horizon camera rig', () => {
     expect(getBassImpactCapacity()).toBe(6);
   });
 
+  it('uses seven invisible particle-light paths without cone meshes', () => {
+    expect(getStageLightCount()).toBe(7);
+    expect(getStageDustCapacity()).toBe(1200);
+    expect(getVisibleStageLightMeshCount()).toBe(0);
+  });
+
+  it('uses taller and thinner bounded columns', () => {
+    expect(getGridColumnProportions()).toEqual({ widthScale: 0.62, baseHeight: 1, maxHeight: 12 });
+  });
+
   it('keeps every idle column on one uniform breathing baseline', () => {
     const samples = [0, 1, 3.5, 10, Number.POSITIVE_INFINITY]
       .map((elapsed) => getUniformGridBaseHeight(elapsed));
 
     expect(samples.every(Number.isFinite)).toBe(true);
-    expect(Math.max(...samples) - Math.min(...samples)).toBeLessThan(0.72 * 0.06);
-    expect(samples.every((height) => height > 0.68 && height < 0.76)).toBe(true);
+    expect(Math.max(...samples) - Math.min(...samples)).toBeLessThan(1 * 0.06);
+    expect(samples.every((height) => height > 0.96 && height < 1.04)).toBe(true);
   });
 
   it('uses a fixed halo pool large enough for overlapping peak pulses', () => {
