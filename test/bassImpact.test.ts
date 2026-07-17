@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   advanceBassImpact,
+  createBassImpactProfile,
   createBassImpactState,
   sampleBassGridWave,
   sampleBassImpactEnvelope,
@@ -44,6 +45,24 @@ describe('bass impact gate', () => {
 });
 
 describe('bass impact animation', () => {
+  it('creates deterministic varied profiles whose duration follows tempo', () => {
+    const fast = createBassImpactProfile(3, 0.32);
+    const repeated = createBassImpactProfile(3, 0.32);
+    const slow = createBassImpactProfile(9, 0.95);
+
+    expect(fast).toEqual(repeated);
+    expect(fast).not.toEqual(slow);
+    expect(fast.duration).toBeLessThan(slow.duration);
+    expect(fast.radiusScale).toBeGreaterThanOrEqual(0.18);
+    expect(fast.radiusScale).toBeLessThanOrEqual(0.34);
+    expect(fast.bandScale).toBeGreaterThanOrEqual(0.85);
+    expect(fast.bandScale).toBeLessThanOrEqual(1.25);
+  });
+
+  it('keeps a slow impact alive longer than a fast one', () => {
+    expect(sampleBassImpactEnvelope(1, 1.4).alive).toBe(true);
+    expect(sampleBassImpactEnvelope(1, 0.7).alive).toBe(false);
+  });
   it('falls, flashes at impact, expands a ring, and expires by 0.9 seconds', () => {
     const falling = sampleBassImpactEnvelope(0.08);
     const impact = sampleBassImpactEnvelope(0.2);
@@ -151,5 +170,18 @@ describe('bass impact art direction', () => {
     expect(selected).not.toBe(55);
     expect(Math.hypot(rowDistance, columnDistance)).toBeGreaterThanOrEqual(4);
     expect(weights[selected]).toBeGreaterThan(0);
+  });
+
+  it('constrains impact selection to the middle rear region', () => {
+    const weights = new Float32Array(20 * 20).fill(1);
+    const region = { minU: 0.2, maxU: 0.8, minV: 0.48, maxV: 0.72 };
+    const selected = selectBassImpactIndex(weights, 20, 8, new Int32Array(0), 0, region);
+    const u = (selected % 20 + 0.5) / 20;
+    const v = (Math.floor(selected / 20) + 0.5) / 20;
+
+    expect(u).toBeGreaterThanOrEqual(region.minU);
+    expect(u).toBeLessThanOrEqual(region.maxU);
+    expect(v).toBeGreaterThanOrEqual(region.minV);
+    expect(v).toBeLessThanOrEqual(region.maxV);
   });
 });

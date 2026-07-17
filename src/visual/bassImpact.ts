@@ -1,4 +1,19 @@
 import type { ReactorTheme } from '../types';
+import { mapBeatIntervalToImpactDuration } from './tempoTracker';
+
+export type BassImpactProfile = {
+  duration: number;
+  radiusScale: number;
+  bandScale: number;
+  secondaryDelay: number;
+};
+
+export type BassImpactRegion = {
+  minU: number;
+  maxU: number;
+  minV: number;
+  maxV: number;
+};
 
 export type BassImpactState = {
   armed: boolean;
@@ -98,11 +113,16 @@ export function advanceBassImpact(
 
 export function sampleBassImpactEnvelope(
   age: number,
+  durationOrTarget: number | BassImpactEnvelope = EXPIRES_AT,
   target?: BassImpactEnvelope
 ): BassImpactEnvelope {
+  const duration = typeof durationOrTarget === 'number'
+    ? Math.max(0.65, durationOrTarget)
+    : EXPIRES_AT;
+  target = typeof durationOrTarget === 'number' ? target : durationOrTarget;
   const safeAge = Number.isFinite(age) && age > 0 ? age : 0;
   const result = target ?? emptyEnvelope();
-  if (safeAge >= EXPIRES_AT) {
+  if (safeAge >= duration) {
     resetEnvelope(result);
     return result;
   }
@@ -117,7 +137,7 @@ export function sampleBassImpactEnvelope(
     : Math.sin((safeAge - IMPACT_AT) / (FLASH_END - IMPACT_AT) * Math.PI);
   result.ringProgress = safeAge < IMPACT_AT
     ? 0
-    : clampFinite((safeAge - IMPACT_AT) / (EXPIRES_AT - IMPACT_AT), 0, 1);
+    : clampFinite((safeAge - IMPACT_AT) / (duration - IMPACT_AT), 0, 1);
   result.ringOpacity = safeAge < IMPACT_AT
     ? 0
     : Math.sin(result.ringProgress * Math.PI) * (1 - result.ringProgress * 0.25);
@@ -130,8 +150,13 @@ export function sampleBassGridWave(
   gridSize: number,
   ringProgress: number,
   intensity: number,
+  profileOrTarget?: BassImpactProfile | BassGridWaveSample,
   target?: BassGridWaveSample
 ): BassGridWaveSample {
+  const profile = profileOrTarget && 'duration' in profileOrTarget
+    ? profileOrTarget
+    : undefined;
+  target = profile ? target : profileOrTarget as BassGridWaveSample | undefined;
   const result = target ?? { lift: 0, primary: 0, secondary: 0 };
   result.lift = 0;
   result.primary = 0;
@@ -145,10 +170,13 @@ export function sampleBassGridWave(
   if (strength <= 0) {
     return result;
   }
-  const band = Math.max(1.6, gridSize * 0.018);
-  const primaryRadius = progress * gridSize * 0.3;
-  const secondaryProgress = clampFinite((progress - 0.09) / 0.91, 0, 1);
-  const secondaryRadius = secondaryProgress * gridSize * 0.26;
+  const radiusScale = profile?.radiusScale ?? 0.3;
+  const bandScale = profile?.bandScale ?? 1;
+  const secondaryDelay = profile?.secondaryDelay ?? 0.09;
+  const band = Math.max(1.6, gridSize * 0.018 * bandScale);
+  const primaryRadius = progress * gridSize * radiusScale;
+  const secondaryProgress = clampFinite((progress - secondaryDelay) / (1 - secondaryDelay), 0, 1);
+  const secondaryRadius = secondaryProgress * gridSize * radiusScale * 0.86;
   const primary = bandInfluence(distance, primaryRadius, band) * strength;
   const secondary = secondaryProgress > 0
     ? bandInfluence(distance, secondaryRadius, band * 1.08) * strength
@@ -166,12 +194,23 @@ export function selectBassImpactPalette(theme: ReactorTheme, pulseIndex: number)
   return IMPACT_PALETTES[(safePulse + offset) % IMPACT_PALETTES.length];
 }
 
+export function createBassImpactProfile(seed: number, beatInterval: number): BassImpactProfile {
+  const safeSeed = Number.isFinite(seed) ? seed : 0;
+  return {
+    duration: mapBeatIntervalToImpactDuration(beatInterval),
+    radiusScale: 0.18 + seeded(1, safeSeed) * 0.16,
+    bandScale: 0.85 + seeded(2, safeSeed) * 0.4,
+    secondaryDelay: 0.06 + seeded(3, safeSeed) * 0.08
+  };
+}
+
 export function selectBassImpactIndex(
   weights: ArrayLike<number>,
   gridSize: number,
   seed: number,
   excluded: ArrayLike<number>,
-  minimumDistance: number
+  minimumDistance: number,
+  region?: BassImpactRegion
 ): number {
   if (!Number.isInteger(gridSize) || gridSize <= 0) {
     return -1;
@@ -183,6 +222,11 @@ export function selectBassImpactIndex(
   let bestScore = Number.NEGATIVE_INFINITY;
 
   for (let index = 0; index < count; index += 1) {
+    const u = (index % gridSize + 0.5) / gridSize;
+    const v = (Math.floor(index / gridSize) + 0.5) / gridSize;
+    if (region && (u < region.minU || u > region.maxU || v < region.minV || v > region.maxV)) {
+      continue;
+    }
     const weight = weights[index];
     if (!Number.isFinite(weight) || weight <= 0 || !isFarFromExcluded(index, excluded, gridSize, safeDistance)) {
       continue;
