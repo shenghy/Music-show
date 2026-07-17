@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { createSphereFrames } from '../src/visual/sphericalTerrain';
+import {
+  createSphereFrames,
+  greatCircleDistance,
+  mapSphericalTerrainSample,
+  type SphericalTerrainInput
+} from '../src/visual/sphericalTerrain';
 
 const dot = (left: readonly number[], right: readonly number[]) =>
   left.reduce((sum, value, index) => sum + value * right[index], 0);
@@ -11,6 +16,21 @@ const cross = (left: readonly number[], right: readonly number[]) => [
   left[2] * right[0] - left[0] * right[2],
   left[0] * right[1] - left[1] * right[0]
 ];
+
+const terrainInput = (
+  overrides: Partial<SphericalTerrainInput> = {}
+): SphericalTerrainInput => ({
+  u: 0.25,
+  v: 0.5,
+  normal: [1, 0, 0],
+  hotspotNormal: [1, 0, 0],
+  elapsed: 0,
+  bass: 0,
+  mid: 0,
+  treble: 0,
+  spectrum: [],
+  ...overrides
+});
 
 describe('spherical terrain sampling', () => {
   it('creates a stable staggered grid at different densities', () => {
@@ -63,5 +83,108 @@ describe('spherical terrain sampling', () => {
     expect(() => createSphereFrames(3, -4)).toThrow(RangeError);
     expect(() => createSphereFrames(3, Number.POSITIVE_INFINITY)).toThrow(RangeError);
     expect(() => createSphereFrames(3, Number.NaN)).toThrow(RangeError);
+  });
+
+  it('measures coincident and antipodal great-circle endpoints', () => {
+    expect(greatCircleDistance([1, 0, 0], [1, 0, 0])).toBeCloseTo(0, 12);
+    expect(greatCircleDistance([1, 0, 0], [-1, 0, 0])).toBeCloseTo(Math.PI, 12);
+    expect(greatCircleDistance([2, 0, 0], [0, 3, 0])).toBeCloseTo(Math.PI / 2, 12);
+  });
+
+  it('lifts the bass hotspot more than the far hemisphere', () => {
+    const hotspot = mapSphericalTerrainSample(terrainInput({ bass: 1 }));
+    const farSide = mapSphericalTerrainSample(terrainInput({
+      normal: [-1, 0, 0],
+      bass: 1
+    }));
+
+    expect(hotspot.bassLift).toBeGreaterThan(farSide.bassLift);
+    expect(hotspot.height).toBeGreaterThan(farSide.height);
+  });
+
+  it('can disable bass ripples without removing the hotspot lift', () => {
+    const input = terrainInput({
+      normal: [Math.SQRT1_2, Math.SQRT1_2, 0],
+      elapsed: 0.35,
+      bass: 1,
+      ripplesEnabled: true
+    });
+    const enabled = mapSphericalTerrainSample(input);
+    const disabled = mapSphericalTerrainSample({ ...input, ripplesEnabled: false });
+
+    expect(enabled.height).toBeGreaterThan(disabled.height);
+    expect(enabled.bassLift).toBeCloseTo(disabled.bassLift, 12);
+  });
+
+  it('forms different mid ridges along different spherical directions', () => {
+    const spectrum = Array.from({ length: 32 }, (_, index) =>
+      index >= 9 && index <= 17 ? 1 : 0
+    );
+    const first = mapSphericalTerrainSample(terrainInput({
+      u: 0.1,
+      v: 0.3,
+      elapsed: 0.7,
+      mid: 1,
+      spectrum
+    }));
+    const second = mapSphericalTerrainSample(terrainInput({
+      u: 0.65,
+      v: 0.72,
+      normal: [0, 1, 0],
+      elapsed: 0.7,
+      mid: 1,
+      spectrum
+    }));
+
+    expect(Math.abs(first.midLift - second.midLift)).toBeGreaterThan(0.02);
+  });
+
+  it('uses the spectrum local to the surface direction for sparkle', () => {
+    const localSpectrum = Array.from({ length: 32 }, (_, index) =>
+      index >= 23 && index <= 25 ? 1 : 0
+    );
+    const remoteSpectrum = Array.from({ length: 32 }, (_, index) =>
+      index >= 2 && index <= 4 ? 1 : 0
+    );
+    const input = terrainInput({ u: 0.75, v: 0.5, treble: 2 });
+    const local = mapSphericalTerrainSample({ ...input, spectrum: localSpectrum });
+    const remote = mapSphericalTerrainSample({ ...input, spectrum: remoteSpectrum });
+
+    expect(local.sparkle).toBeGreaterThan(remote.sparkle);
+    expect(local.sparkle).toBeGreaterThanOrEqual(0);
+    expect(local.sparkle).toBeLessThanOrEqual(1);
+  });
+
+  it('keeps a finite subtle breathing height without music', () => {
+    for (const elapsed of [0, 2.5, 11]) {
+      const sample = mapSphericalTerrainSample(terrainInput({
+        u: 0.82,
+        v: 0.18,
+        normal: [0, 0, 1],
+        elapsed
+      }));
+
+      expect(sample.height).toBeGreaterThanOrEqual(0);
+      expect(sample.height).toBeLessThanOrEqual(0.2);
+      for (const value of Object.values(sample)) {
+        expect(Number.isFinite(value)).toBe(true);
+        expect(value).toBeGreaterThanOrEqual(0);
+      }
+    }
+  });
+
+  it('keeps every output finite and non-negative for extreme numeric input', () => {
+    const sample = mapSphericalTerrainSample(terrainInput({
+      bass: Number.MAX_VALUE,
+      mid: Number.MAX_VALUE,
+      treble: Number.MAX_VALUE,
+      sensitivity: Number.MAX_VALUE,
+      spectrum: [Number.NaN, Number.POSITIVE_INFINITY, Number.MAX_VALUE]
+    }));
+
+    for (const value of Object.values(sample)) {
+      expect(Number.isFinite(value)).toBe(true);
+      expect(value).toBeGreaterThanOrEqual(0);
+    }
   });
 });
