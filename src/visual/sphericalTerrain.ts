@@ -14,10 +14,10 @@ export type SphericalTerrainInput = {
   readonly mid: number;
   readonly treble: number;
   readonly spectrum: readonly number[];
-  readonly sensitivity?: number;
-  readonly responseRadius?: number;
-  readonly motionSpeed?: number;
-  readonly ripplesEnabled?: boolean;
+  readonly sensitivity: number;
+  readonly responseRadius: number;
+  readonly motionSpeed: number;
+  readonly ripplesEnabled: boolean;
   readonly hotspotNormal?: Vec3Tuple;
 };
 

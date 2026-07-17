@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
   createSphereFrames,
   greatCircleDistance,
@@ -29,10 +29,29 @@ const terrainInput = (
   mid: 0,
   treble: 0,
   spectrum: [],
+  sensitivity: 1,
+  responseRadius: 0.85,
+  motionSpeed: 1,
+  ripplesEnabled: true,
   ...overrides
 });
 
 describe('spherical terrain sampling', () => {
+  it('requires every spherical terrain control except the hotspot normal', () => {
+    expectTypeOf<Pick<
+      SphericalTerrainInput,
+      'sensitivity' | 'responseRadius' | 'motionSpeed' | 'ripplesEnabled'
+    >>().toEqualTypeOf<{
+      readonly sensitivity: number;
+      readonly responseRadius: number;
+      readonly motionSpeed: number;
+      readonly ripplesEnabled: boolean;
+    }>();
+    expectTypeOf<SphericalTerrainInput['hotspotNormal']>().toEqualTypeOf<
+      readonly [number, number, number] | undefined
+    >();
+  });
+
   it('creates a stable staggered grid at different densities', () => {
     const sparse = createSphereFrames(3, 8);
     const dense = createSphereFrames(7, 8);
