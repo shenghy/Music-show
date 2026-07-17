@@ -8,6 +8,15 @@ describe('reactor theme configuration', () => {
     expect(REACTOR_THEMES.violet.bloom).toBeGreaterThan(0);
   });
 
+  it('keeps every theme inside one deep-blue sky and fog environment', () => {
+    expect(new Set(Object.values(REACTOR_THEMES).map((theme) => theme.background)))
+      .toEqual(new Set([0x020b24]));
+    expect(new Set(Object.values(REACTOR_THEMES).map((theme) => theme.fog)))
+      .toEqual(new Set([0x061a38]));
+    expect(new Set(Object.values(REACTOR_THEMES).map((theme) => theme.gradient.join(','))).size)
+      .toBe(3);
+  });
+
   it('uses bright bloom baselines for the illuminated terrain treatment', () => {
     expect(REACTOR_THEMES.violet.bloom).toBeGreaterThanOrEqual(1.1);
     expect(REACTOR_THEMES.abyss.bloom).toBeGreaterThanOrEqual(0.94);

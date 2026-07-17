@@ -3,6 +3,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import type { AppSettings, AudioFeatures, GridDensity, ReactorTheme, SongInsight } from '../types';
+import { createFireworkLaunch } from './fireworkParticles';
 import {
   advanceBassImpact,
   createBassImpactState,
@@ -16,6 +17,12 @@ import {
 } from './bassImpact';
 import { dampTerrainValue, type TerrainSample } from './reactorTerrain';
 import { mixThemeGradient, REACTOR_THEMES, resolveReactorTheme } from './reactorThemes';
+import {
+  createGridMotionSeed,
+  sampleBassDrumhead,
+  sampleLocalGridPulse,
+  type GridMotionSeed
+} from './musicGridMotion';
 import {
   advanceTreblePulse,
   applyTreblePeakLift,
@@ -46,12 +53,14 @@ const GRID_SIZES: Record<GridDensity, number> = {
 };
 
 const MAX_SPARKS = 360;
+const MAX_FIREWORK_PARTICLES = 720;
 const MAX_TREBLE_PEAKS = 16;
 const MAX_BASS_IMPACTS = 6;
 const PLANET_RADIUS = 430;
 const PLANET_CENTER_Y = 2 - PLANET_RADIUS;
 const HORIZON_GEOMETRY = getHorizonPatchGeometry(PLANET_RADIUS);
 const SURFACE_OFFSET = 0.035;
+const TOP_LIGHT_CONFIG = { color: 0x77bfff, intensity: 2.4 } as const;
 
 type MutableSphericalTerrainInput = {
   -readonly [Key in keyof SphericalTerrainInput]: SphericalTerrainInput[Key];
@@ -70,6 +79,14 @@ export function getPlanetSceneGeometry() {
 
 export function getTrebleHaloCapacity(): number {
   return MAX_TREBLE_PEAKS;
+}
+
+export function getFireworkParticleCapacity(): number {
+  return MAX_FIREWORK_PARTICLES;
+}
+
+export function getTopLightConfig(): { color: number; intensity: number } {
+  return { ...TOP_LIGHT_CONFIG };
 }
 
 export function getBassImpactCapacity(): number {
@@ -155,6 +172,22 @@ export class ParticleDirector {
   private readonly ambientLight = new THREE.HemisphereLight(0x8ab6ff, 0x09020c, 0.58);
   private readonly coreLight = new THREE.PointLight(0x9f45ff, 8, 105, 1.7);
   private readonly rimLight = new THREE.DirectionalLight(0x246dff, 1.65);
+  private readonly topLight = new THREE.DirectionalLight(
+    TOP_LIGHT_CONFIG.color,
+    TOP_LIGHT_CONFIG.intensity
+  );
+  private readonly topLightTarget = new THREE.Object3D();
+  private readonly skyBeam = new THREE.Mesh(
+    new THREE.ConeGeometry(19, 62, 32, 1, true),
+    new THREE.MeshBasicMaterial({
+      blending: THREE.AdditiveBlending,
+      color: TOP_LIGHT_CONFIG.color,
+      depthWrite: false,
+      opacity: 0.045,
+      side: THREE.DoubleSide,
+      transparent: true
+    })
+  );
   private readonly planetGroup = new THREE.Group();
   private readonly planetCore: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
   private readonly atmosphere: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
@@ -165,6 +198,11 @@ export class ParticleDirector {
   private cellWidthsX = new Float32Array();
   private cellWidthsZ = new Float32Array();
   private orientations = new Float32Array();
+  private drumheadWeights = new Float32Array();
+  private localMotionWeights = new Float32Array();
+  private localMotionPhases = new Float32Array();
+  private localMotionBandMixes = new Float32Array();
+  private readonly localMotionSeed: GridMotionSeed = { weight: 0, phase: 0, bandMix: 0 };
   private gridSize = 0;
   private effectiveDensity: GridDensity;
   private settings: AppSettings;
@@ -193,10 +231,21 @@ export class ParticleDirector {
   private readonly sample: TerrainSample = { height: 0, bassLift: 0, midLift: 0, sparkle: 0 };
   private readonly resizeObserver: ResizeObserver;
   private readonly sparks: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>;
+  private readonly fireworkParticles: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>;
   private readonly trebleHalos: THREE.InstancedMesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
   private readonly sparkPositions = new Float32Array(MAX_SPARKS * 3);
   private readonly sparkVelocities = new Float32Array(MAX_SPARKS * 3);
   private readonly sparkLife = new Float32Array(MAX_SPARKS);
+  private readonly fireworkPositions = new Float32Array(MAX_FIREWORK_PARTICLES * 3);
+  private readonly fireworkVelocities = new Float32Array(MAX_FIREWORK_PARTICLES * 3);
+  private readonly fireworkNormals = new Float32Array(MAX_FIREWORK_PARTICLES * 3);
+  private readonly fireworkColors = new Float32Array(MAX_FIREWORK_PARTICLES * 3);
+  private readonly fireworkLife = new Float32Array(MAX_FIREWORK_PARTICLES);
+  private readonly fireworkMaxLife = new Float32Array(MAX_FIREWORK_PARTICLES);
+  private readonly fireworkStartColors = new Uint32Array(MAX_FIREWORK_PARTICLES);
+  private readonly fireworkEndColors = new Uint32Array(MAX_FIREWORK_PARTICLES);
+  private readonly fireworkColor = new THREE.Color();
+  private readonly fireworkEndColor = new THREE.Color();
   private readonly treblePulseState = createTreblePulseState();
   private readonly treblePulseDecision: TreblePulseDecision = {
     state: this.treblePulseState,
@@ -237,6 +286,7 @@ export class ParticleDirector {
   private readonly bassImpactStartTimes = new Float64Array(MAX_BASS_IMPACTS);
   private readonly bassImpactStartColors = new Uint32Array(MAX_BASS_IMPACTS);
   private readonly bassImpactEndColors = new Uint32Array(MAX_BASS_IMPACTS);
+  private readonly bassImpactFireworkEmitted = new Uint8Array(MAX_BASS_IMPACTS);
   private readonly bassImpactBeamGeometry: THREE.CylinderGeometry;
   private readonly bassImpactBeams: THREE.Mesh<THREE.CylinderGeometry, THREE.ShaderMaterial>[];
   private readonly bassImpactLights: THREE.PointLight[];
@@ -251,6 +301,7 @@ export class ParticleDirector {
   private readonly bassImpactNormal = new THREE.Vector3();
   private readonly bassImpactColor = new THREE.Color();
   private sparkCursor = 0;
+  private fireworkCursor = 0;
   private treblePeakCursor = 0;
   private bassImpactCursor = 0;
   private lastElapsed = 0;
@@ -282,10 +333,22 @@ export class ParticleDirector {
 
     this.camera.position.set(0, 23, 76);
     this.camera.lookAt(0, 1, 0);
-    this.scene.fog = new THREE.FogExp2(0x08041a, 0.011);
-    this.scene.add(this.ambientLight, this.coreLight, this.rimLight);
+    this.scene.fog = new THREE.FogExp2(0x061a38, 0.011);
+    this.scene.add(
+      this.ambientLight,
+      this.coreLight,
+      this.rimLight,
+      this.topLight,
+      this.topLightTarget,
+      this.skyBeam
+    );
     this.coreLight.position.set(0, 14, 20);
     this.rimLight.position.set(-34, 38, 28);
+    this.topLight.position.set(-18, 54, 24);
+    this.topLightTarget.position.set(0, 0, -8);
+    this.topLight.target = this.topLightTarget;
+    this.skyBeam.position.set(-7, 25, -7);
+    this.skyBeam.renderOrder = -1;
 
     this.planetCore = new THREE.Mesh(
       createCurvedPatchGeometry(
@@ -322,12 +385,14 @@ export class ParticleDirector {
     this.bassImpactCenters.fill(-1);
     this.bassImpactStartTimes.fill(-1);
     this.sparks = this.createSparks();
+    this.fireworkParticles = this.createFireworkParticles();
     this.trebleHalos = this.createTrebleHalos();
     this.bassImpactBeamGeometry = new THREE.CylinderGeometry(1, 1, 1, 12, 1, true);
     this.bassImpactBeams = this.createBassImpactBeams();
     this.bassImpactLights = this.createBassImpactLights();
     this.planetGroup.add(
       this.sparks,
+      this.fireworkParticles,
       this.trebleHalos,
       ...this.bassImpactBeams,
       ...this.bassImpactLights
@@ -352,6 +417,7 @@ export class ParticleDirector {
     }
     if (ripplesDisabled) {
       this.clearBassImpacts();
+      this.clearFireworkParticles();
     }
     if (densityChanged) {
       this.effectiveDensity = settings.gridDensity;
@@ -383,6 +449,7 @@ export class ParticleDirector {
     this.sampleInput.ripplesEnabled = false;
     this.updateTreblePeaks(features, elapsedTime);
     const bassImpactFlash = this.updateBassImpacts(features, elapsedTime);
+    const bassStrength = clampFinite(features.bassEnergy * sensitivity, 0, 1);
     for (let index = 0; index < this.frames.length; index += 1) {
       const frame = this.frames[index];
       this.sampleInput.u = frame.u;
@@ -390,8 +457,18 @@ export class ParticleDirector {
       this.sampleInput.normal = frame.normal;
       this.sampleInput.precomputedHotspotDistance = frame.hotspotDistance;
       mapSphericalTerrainSample(this.sampleInput, this.sample);
+      this.localMotionSeed.weight = this.localMotionWeights[index];
+      this.localMotionSeed.phase = this.localMotionPhases[index];
+      this.localMotionSeed.bandMix = this.localMotionBandMixes[index];
+      const localPulse = sampleLocalGridPulse(
+        this.localMotionSeed,
+        features.midEnergy * sensitivity,
+        features.trebleEnergy * sensitivity,
+        elapsedTime * this.settings.motionSpeed
+      );
       const targetHeight = getUniformGridBaseHeight(elapsedTime)
-        + this.sample.midLift * 1.8 * this.settings.terrainHeight
+        + this.drumheadWeights[index] * bassStrength * 3.2 * this.settings.terrainHeight
+        + localPulse * 3 * this.settings.terrainHeight
         + this.treblePeakLift[index]
         + this.bassImpactLift[index] * 5.8 * this.settings.terrainHeight;
       const height = dampTerrainValue(this.heights[index] ?? 0.24, targetHeight, delta);
@@ -444,6 +521,7 @@ export class ParticleDirector {
     }
     this.updateTrebleHalos(elapsedTime);
     this.updateSparks(features, delta, elapsedTime);
+    this.updateFireworkParticles(delta);
 
     const rig = getHorizonCameraRig(this.settings.cameraRotation, features, elapsedTime);
     this.camera.position.set(
@@ -478,12 +556,16 @@ export class ParticleDirector {
     this.atmosphere.material.dispose();
     this.sparks.geometry.dispose();
     this.sparks.material.dispose();
+    this.fireworkParticles.geometry.dispose();
+    this.fireworkParticles.material.dispose();
     this.trebleHalos.geometry.dispose();
     this.trebleHalos.material.dispose();
     this.bassImpactBeamGeometry.dispose();
     for (const beam of this.bassImpactBeams) {
       beam.material.dispose();
     }
+    this.skyBeam.geometry.dispose();
+    this.skyBeam.material.dispose();
     this.bloomPass.dispose();
     this.composer.dispose();
     this.renderer.dispose();
@@ -515,6 +597,10 @@ export class ParticleDirector {
     this.cellWidthsX = new Float32Array(count);
     this.cellWidthsZ = new Float32Array(count);
     this.orientations = new Float32Array(count * 4);
+    this.drumheadWeights = new Float32Array(count);
+    this.localMotionWeights = new Float32Array(count);
+    this.localMotionPhases = new Float32Array(count);
+    this.localMotionBandMixes = new Float32Array(count);
     const geometry = new THREE.BoxGeometry(1, 1, 1);
     geometry.translate(0, 0.5, 0);
     const material = new THREE.MeshStandardMaterial({
@@ -529,6 +615,15 @@ export class ParticleDirector {
     this.terrain.frustumCulled = false;
     for (let index = 0; index < count; index += 1) {
       const frame = this.frames[index];
+      const motionSeed = createGridMotionSeed(index);
+      this.drumheadWeights[index] = sampleBassDrumhead(
+        (frame.u - 0.5) * 2,
+        (frame.v - 0.5) * 2,
+        1
+      );
+      this.localMotionWeights[index] = motionSeed.weight;
+      this.localMotionPhases[index] = motionSeed.phase;
+      this.localMotionBandMixes[index] = motionSeed.bandMix;
       const dimensions = getHorizonPatchCellDimensions(frame, this.gridSize, PLANET_RADIUS);
       this.cellWidthsX[index] = dimensions.x;
       this.cellWidthsZ[index] = dimensions.z;
@@ -608,6 +703,17 @@ export class ParticleDirector {
 
       const height = this.heights[center] ?? 0.2;
       const surfaceDistance = SURFACE_OFFSET + height + 0.1;
+      if (this.bassImpactEnvelope.flash > 0.06 && this.bassImpactFireworkEmitted[slot] === 0) {
+        this.emitImpactFireworks(
+          frame,
+          height,
+          this.bassImpactStartColors[slot],
+          this.bassImpactEndColors[slot],
+          features.bassEnergy,
+          this.bassImpactState.pulseIndex
+        );
+        this.bassImpactFireworkEmitted[slot] = 1;
+      }
       this.bassImpactNormal.fromArray(frame.normal);
       const beam = this.bassImpactBeams[slot];
       const beamLength = 18 + this.bassImpactEnvelope.flash * 5;
@@ -662,6 +768,7 @@ export class ParticleDirector {
         this.bassImpactStartTimes[slot] = elapsed;
         this.bassImpactStartColors[slot] = palette.start;
         this.bassImpactEndColors[slot] = palette.end;
+        this.bassImpactFireworkEmitted[slot] = 0;
         const beamMaterial = this.bassImpactBeams[slot].material;
         beamMaterial.uniforms.startColor.value.setHex(palette.start);
         beamMaterial.uniforms.endColor.value.setHex(palette.end);
@@ -715,12 +822,13 @@ export class ParticleDirector {
 
   private clearBassImpacts(): void {
     this.bassImpactState.armed = true;
-    this.bassImpactState.lastTriggerAt = -0.28;
+    this.bassImpactState.lastTriggerAt = -1;
     this.bassImpactState.pulseIndex = 0;
     this.bassImpactCenters.fill(-1);
     this.bassImpactStartTimes.fill(-1);
     this.bassImpactStartColors.fill(0);
     this.bassImpactEndColors.fill(0);
+    this.bassImpactFireworkEmitted.fill(0);
     this.bassImpactLift.fill(0);
     this.bassImpactPrimary.fill(0);
     this.bassImpactSecondary.fill(0);
@@ -737,6 +845,7 @@ export class ParticleDirector {
   private retireBassImpact(slot: number): void {
     this.bassImpactCenters[slot] = -1;
     this.bassImpactStartTimes[slot] = -1;
+    this.bassImpactFireworkEmitted[slot] = 0;
     this.bassImpactBeams[slot].visible = false;
     this.bassImpactLights[slot].visible = false;
     this.bassImpactLights[slot].intensity = 0;
@@ -973,6 +1082,122 @@ export class ParticleDirector {
     this.sparkLife.fill(0);
     this.sparkPositions.fill(-999);
     (this.sparks.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+  }
+
+  private createFireworkParticles(): THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial> {
+    this.fireworkPositions.fill(-999);
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(this.fireworkPositions, 3));
+    geometry.setAttribute('color', new THREE.BufferAttribute(this.fireworkColors, 3));
+    const material = new THREE.PointsMaterial({
+      blending: THREE.AdditiveBlending,
+      color: 0xffffff,
+      depthWrite: false,
+      opacity: 1,
+      size: 0.82,
+      sizeAttenuation: true,
+      transparent: true,
+      vertexColors: true
+    });
+    const particles = new THREE.Points(geometry, material);
+    particles.frustumCulled = false;
+    particles.renderOrder = 6;
+    particles.visible = false;
+    return particles;
+  }
+
+  private emitImpactFireworks(
+    frame: SphereFrame,
+    height: number,
+    startColor: number,
+    endColor: number,
+    energy: number,
+    pulseIndex: number
+  ): void {
+    const particleCount = 56;
+    this.fireworkColor.setHex(startColor);
+    for (let emitted = 0; emitted < particleCount; emitted += 1) {
+      const particleIndex = this.fireworkCursor;
+      this.fireworkCursor = (this.fireworkCursor + 1) % MAX_FIREWORK_PARTICLES;
+      const offset = particleIndex * 3;
+      const seed = pulseIndex * 1009 + emitted * 17 + particleIndex;
+      const launch = createFireworkLaunch(seed, energy);
+      writeSparkLaunch(
+        frame,
+        height + 0.12,
+        launch.tangentSpeed,
+        launch.bitangentSpeed,
+        launch.outwardSpeed,
+        this.fireworkPositions,
+        this.fireworkVelocities,
+        offset
+      );
+      this.fireworkNormals[offset] = frame.normal[0];
+      this.fireworkNormals[offset + 1] = frame.normal[1];
+      this.fireworkNormals[offset + 2] = frame.normal[2];
+      this.fireworkLife[particleIndex] = launch.life;
+      this.fireworkMaxLife[particleIndex] = launch.life;
+      this.fireworkStartColors[particleIndex] = startColor;
+      this.fireworkEndColors[particleIndex] = endColor;
+      this.fireworkColor.toArray(this.fireworkColors, offset);
+    }
+    this.fireworkParticles.visible = true;
+  }
+
+  private updateFireworkParticles(delta: number): void {
+    let anyAlive = false;
+    for (let index = 0; index < MAX_FIREWORK_PARTICLES; index += 1) {
+      const remaining = this.fireworkLife[index];
+      if (remaining <= 0) {
+        continue;
+      }
+      const offset = index * 3;
+      const nextLife = Math.max(0, remaining - delta);
+      this.fireworkLife[index] = nextLife;
+      if (nextLife <= 0) {
+        this.fireworkPositions[offset] = -999;
+        this.fireworkPositions[offset + 1] = -999;
+        this.fireworkPositions[offset + 2] = -999;
+        this.fireworkColors[offset] = 0;
+        this.fireworkColors[offset + 1] = 0;
+        this.fireworkColors[offset + 2] = 0;
+        continue;
+      }
+
+      anyAlive = true;
+      const drag = Math.max(0, 1 - delta * 0.48);
+      this.fireworkVelocities[offset] = this.fireworkVelocities[offset] * drag
+        - this.fireworkNormals[offset] * delta * 6.8;
+      this.fireworkVelocities[offset + 1] = this.fireworkVelocities[offset + 1] * drag
+        - this.fireworkNormals[offset + 1] * delta * 6.8;
+      this.fireworkVelocities[offset + 2] = this.fireworkVelocities[offset + 2] * drag
+        - this.fireworkNormals[offset + 2] * delta * 6.8;
+      this.fireworkPositions[offset] += this.fireworkVelocities[offset] * delta;
+      this.fireworkPositions[offset + 1] += this.fireworkVelocities[offset + 1] * delta;
+      this.fireworkPositions[offset + 2] += this.fireworkVelocities[offset + 2] * delta;
+
+      const maxLife = this.fireworkMaxLife[index] || 1;
+      const progress = clampFinite(1 - nextLife / maxLife, 0, 1);
+      const brightness = Math.pow(nextLife / maxLife, 1.5) * 1.8;
+      this.fireworkColor.setHex(this.fireworkStartColors[index]);
+      this.fireworkEndColor.setHex(this.fireworkEndColors[index]);
+      this.fireworkColor.lerp(this.fireworkEndColor, progress).multiplyScalar(brightness);
+      this.fireworkColor.toArray(this.fireworkColors, offset);
+    }
+    this.fireworkParticles.visible = anyAlive;
+    (this.fireworkParticles.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+    (this.fireworkParticles.geometry.getAttribute('color') as THREE.BufferAttribute).needsUpdate = true;
+  }
+
+  private clearFireworkParticles(): void {
+    this.fireworkCursor = 0;
+    this.fireworkLife.fill(0);
+    this.fireworkMaxLife.fill(0);
+    this.fireworkPositions.fill(-999);
+    this.fireworkColors.fill(0);
+    this.fireworkParticles.visible = false;
+    (this.fireworkParticles.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+    (this.fireworkParticles.geometry.getAttribute('color') as THREE.BufferAttribute).needsUpdate = true;
   }
 
   private selectSparkFrame(sparkIndex: number, elapsed: number): number {

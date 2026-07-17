@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   getBassImpactCapacity,
+  getFireworkParticleCapacity,
   getGridSizeForDensity,
   getHorizonCameraRig,
   getPlanetSceneGeometry,
   getPixelRatioCap,
   getTrebleHaloCapacity,
+  getTopLightConfig,
   getUniformGridBaseHeight,
   lowerGridDensity,
   writeSparkLaunch
@@ -32,6 +34,12 @@ const quietFeatures: AudioFeatures = {
 };
 
 describe('planet horizon camera rig', () => {
+  it('reserves a bounded GPU particle pool and authored top light', () => {
+    expect(getFireworkParticleCapacity()).toBeGreaterThanOrEqual(480);
+    expect(getFireworkParticleCapacity()).toBeLessThanOrEqual(960);
+    expect(getTopLightConfig()).toEqual({ color: 0x77bfff, intensity: 2.4 });
+  });
+
   it('uses a fixed bass impact pool for overlapping strikes', () => {
     expect(getBassImpactCapacity()).toBe(6);
   });

@@ -15,8 +15,8 @@ export type ReactorThemeConfig = {
 
 export const REACTOR_THEMES: Record<ReactorTheme, ReactorThemeConfig> = {
   violet: {
-    background: 0x030108,
-    fog: 0x0b061c,
+    background: 0x020b24,
+    fog: 0x061a38,
     base: 0x271052,
     core: 0xb84cff,
     spark: 0xeee1ff,
@@ -27,8 +27,8 @@ export const REACTOR_THEMES: Record<ReactorTheme, ReactorThemeConfig> = {
     aurora: 0x72f1e8
   },
   abyss: {
-    background: 0x01080e,
-    fog: 0x041728,
+    background: 0x020b24,
+    fog: 0x061a38,
     base: 0x06314b,
     core: 0x00b8ff,
     spark: 0xcdf8ff,
@@ -39,8 +39,8 @@ export const REACTOR_THEMES: Record<ReactorTheme, ReactorThemeConfig> = {
     aurora: 0x22d3ee
   },
   magma: {
-    background: 0x0b0201,
-    fog: 0x250503,
+    background: 0x020b24,
+    fog: 0x061a38,
     base: 0x4a0b05,
     core: 0xff3b12,
     spark: 0xffe2a6,
