@@ -44,9 +44,14 @@ describe('planet horizon camera rig', () => {
   });
 
   it('uses a dense column field at every quality level', () => {
-    expect(getGridSizeForDensity('low')).toBe(48);
-    expect(getGridSizeForDensity('medium')).toBe(72);
-    expect(getGridSizeForDensity('high')).toBe(96);
+    const expected = { low: 68, medium: 102, high: 136 } as const;
+    const previous = { low: 48, medium: 72, high: 96 } as const;
+
+    for (const density of ['low', 'medium', 'high'] as const) {
+      const size = getGridSizeForDensity(density);
+      expect(size).toBe(expected[density]);
+      expect((size * size) / (previous[density] * previous[density])).toBeCloseTo(2, 1);
+    }
   });
 
   it('zooms toward the horizon on a beat', () => {

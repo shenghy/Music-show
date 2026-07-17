@@ -31,9 +31,9 @@ type ParticleDirectorOptions = {
 };
 
 const GRID_SIZES: Record<GridDensity, number> = {
-  low: 48,
-  medium: 72,
-  high: 96
+  low: 68,
+  medium: 102,
+  high: 136
 };
 
 const MAX_SPARKS = 360;
