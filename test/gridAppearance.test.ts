@@ -3,10 +3,15 @@ import {
   GRID_BASE_HEIGHT,
   GRID_COLUMN_WIDTH_SCALE,
   GRID_MAX_HEIGHT,
+  GLASS_LAYERS,
   GLASS_APPEARANCE,
+  PULSE_LIGHT_RESPONSE,
   VISUAL_RESPONSE,
+  sampleGlassOpacity,
   sampleInteriorTransmission,
-  sampleGridGradientPhase
+  sampleGridGradientPhase,
+  samplePulseLight,
+  selectPulseColorPair
 } from '../src/visual/gridAppearance';
 
 describe('grid appearance', () => {
@@ -16,13 +21,33 @@ describe('grid appearance', () => {
     expect(GRID_MAX_HEIGHT).toBeGreaterThanOrEqual(12);
   });
 
-  it('provides bounded pseudo-glass and iridescence settings', () => {
-    expect(GLASS_APPEARANCE.opacity).toBeGreaterThan(0.75);
-    expect(GLASS_APPEARANCE.opacity).toBeLessThanOrEqual(1);
+  it('provides bounded frosted-glass and iridescence settings', () => {
+    expect(GLASS_APPEARANCE.opacity).toBeCloseTo(0.4);
     expect(GLASS_APPEARANCE.fresnelStrength).toBeGreaterThan(0);
     expect(GLASS_APPEARANCE.iridescenceStrength).toBeGreaterThan(0);
     expect(GLASS_APPEARANCE.iridescenceStrength).toBeLessThanOrEqual(1);
     expect(Object.values(GLASS_APPEARANCE).every(Number.isFinite)).toBe(true);
+  });
+
+  it('keeps local pulse lighting concentrated and bounded', () => {
+    expect(samplePulseLight(1)).toEqual({ center: 1, neighbor: 0.3, outer: 0.1 });
+    expect(samplePulseLight(9).center).toBeLessThanOrEqual(1);
+    expect(samplePulseLight(Number.NaN)).toEqual({ center: 0, neighbor: 0, outer: 0 });
+    expect(PULSE_LIGHT_RESPONSE.topGlowMax).toBeLessThan(1);
+    expect(PULSE_LIGHT_RESPONSE.bloomContribution).toBeLessThan(0.2);
+  });
+
+  it('selects stable theme-compatible pulse color pairs', () => {
+    expect(selectPulseColorPair(17)).toEqual(selectPulseColorPair(17));
+    expect(selectPulseColorPair(17)).not.toEqual(selectPulseColorPair(18));
+    expect(selectPulseColorPair(Number.NaN)).toEqual(selectPulseColorPair(0));
+  });
+
+  it('increases frosted-glass alpha only at viewing edges', () => {
+    expect(sampleGlassOpacity(0)).toBeCloseTo(0.4);
+    expect(sampleGlassOpacity(1)).toBeCloseTo(0.65);
+    expect(sampleGlassOpacity(Number.NaN)).toBeCloseTo(0.4);
+    expect(GLASS_LAYERS.innerGlowMax).toBeLessThan(0.8);
   });
 
   it('uses softer impact glow and a longer local music stretch', () => {
