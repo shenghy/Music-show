@@ -52,6 +52,43 @@ export function sampleLocalGridPulse(
   return clampFinite(energy * sparseWeight * pulse * rotatingGroup, 0, 1);
 }
 
+export function writeLocalPulseNeighborhood(
+  source: ArrayLike<number>,
+  gridSize: number,
+  elapsed: number,
+  target: Float32Array
+): Float32Array {
+  target.fill(0);
+  if (!Number.isInteger(gridSize) || gridSize <= 0) {
+    return target;
+  }
+  const time = Number.isFinite(elapsed) ? Math.max(0, elapsed) : 0;
+  const count = Math.min(source.length, target.length, gridSize * gridSize);
+  for (let index = 0; index < count; index += 1) {
+    const pulse = clampFinite(source[index], 0, 1);
+    if (pulse <= 0) {
+      continue;
+    }
+    const row = Math.floor(index / gridSize);
+    const column = index % gridSize;
+    for (let dy = -2; dy <= 2; dy += 1) {
+      for (let dx = -2; dx <= 2; dx += 1) {
+        const nextRow = row + dy;
+        const nextColumn = column + dx;
+        if (nextRow < 0 || nextRow >= gridSize || nextColumn < 0 || nextColumn >= gridSize) {
+          continue;
+        }
+        const ring = Math.max(Math.abs(dx), Math.abs(dy));
+        const weight = ring === 0 ? 1 : ring === 1 ? 0.35 : 0.12;
+        const delay = ring === 0 ? 1 : 0.9 + 0.1 * Math.sin(time * 5 - ring * 0.65);
+        const targetIndex = nextRow * gridSize + nextColumn;
+        target[targetIndex] = Math.max(target[targetIndex], pulse * weight * delay);
+      }
+    }
+  }
+  return target;
+}
+
 function seeded(index: number, salt: number): number {
   const value = Math.sin((index + 1) * 12.9898 + salt * 78.233) * 43758.5453;
   return value - Math.floor(value);

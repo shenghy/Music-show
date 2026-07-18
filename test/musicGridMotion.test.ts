@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   createGridMotionSeed,
   sampleBassDrumhead,
-  sampleLocalGridPulse
+  sampleLocalGridPulse,
+  writeLocalPulseNeighborhood
 } from '../src/visual/musicGridMotion';
 
 describe('bass drumhead motion', () => {
@@ -30,6 +31,32 @@ describe('bass drumhead motion', () => {
 });
 
 describe('stable local grid motion', () => {
+  it('propagates a sparse pulse into two decaying neighbor rings', () => {
+    const source = new Float32Array(7 * 7);
+    const target = new Float32Array(7 * 7);
+    source[24] = 1;
+
+    expect(writeLocalPulseNeighborhood(source, 7, 0, target)).toBe(target);
+    expect(target[24]).toBeCloseTo(1);
+    expect(target[25]).toBeGreaterThan(0.28);
+    expect(target[25]).toBeLessThanOrEqual(0.35);
+    expect(target[26]).toBeGreaterThan(0.08);
+    expect(target[26]).toBeLessThan(target[25]);
+    expect(target[0]).toBe(0);
+  });
+
+  it('clips neighborhood propagation safely at grid edges', () => {
+    const source = new Float32Array(5 * 5);
+    const target = new Float32Array(5 * 5);
+    source[0] = 0.8;
+
+    writeLocalPulseNeighborhood(source, 5, 1, target);
+
+    expect(target.every((value) => Number.isFinite(value) && value >= 0 && value <= 1)).toBe(true);
+    expect(target[0]).toBeGreaterThan(target[1]);
+    expect(target[24]).toBe(0);
+  });
+
   it('is deterministic and varies across cells', () => {
     const a = createGridMotionSeed(4);
     const b = createGridMotionSeed(5);
