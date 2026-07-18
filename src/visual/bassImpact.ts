@@ -65,10 +65,10 @@ export type BassGridWaveSample = {
 };
 
 const IMPACT_PALETTES: readonly BassImpactPalette[] = [
-  { start: 0x35d8ff, end: 0x8b3dff, ring: 0xb684ff },
-  { start: 0xff8a24, end: 0x7c2dff, ring: 0xffc05c },
-  { start: 0x20f5c7, end: 0x78e8ff, ring: 0xc4fff4 },
-  { start: 0xff3dae, end: 0xffd447, ring: 0xff8bdc }
+  { start: 0x46c8ff, end: 0x8068ff, ring: 0x9b8cff },
+  { start: 0x31d7f2, end: 0x6252e8, ring: 0x6f91ff },
+  { start: 0x78cfff, end: 0x956fe8, ring: 0xa09bff },
+  { start: 0x9a78e8, end: 0x294ba8, ring: 0x779cff }
 ];
 
 const THEME_PALETTE_OFFSETS: Record<ReactorTheme, number> = {
@@ -291,6 +291,36 @@ export function readBassImpactWave(
   result.bandScale = source[offset + 7];
   result.heightSeed = source[offset + 8];
   return result;
+}
+
+export function sampleEllipticalDistance(
+  deltaRow: number,
+  deltaColumn: number,
+  wave: BassImpactWave
+): number {
+  const row = Number.isFinite(deltaRow) ? deltaRow : 0;
+  const column = Number.isFinite(deltaColumn) ? deltaColumn : 0;
+  const rotation = Number.isFinite(wave.rotation) ? wave.rotation : 0;
+  const cosine = Math.cos(rotation);
+  const sine = Math.sin(rotation);
+  const rotatedRow = row * cosine - column * sine;
+  const rotatedColumn = row * sine + column * cosine;
+  const axisX = Math.max(0.001, Math.abs(Number.isFinite(wave.axisX) ? wave.axisX : 1));
+  const axisY = Math.max(0.001, Math.abs(Number.isFinite(wave.axisY) ? wave.axisY : 1));
+  return Math.hypot(rotatedRow / axisX, rotatedColumn / axisY);
+}
+
+export function sampleImpactHeightVariation(
+  cellIndex: number,
+  heightSeed: number,
+  angle: number
+): number {
+  const index = Number.isFinite(cellIndex) ? Math.floor(cellIndex) : 0;
+  const seed = Number.isFinite(heightSeed) ? heightSeed : 0;
+  const safeAngle = Number.isFinite(angle) ? angle : 0;
+  const randomVariation = (seeded(index, seed) - 0.5) * 0.66;
+  const angularVariation = Math.sin(safeAngle * 3 + seed * 0.17) * 0.07;
+  return clampFinite(1 + randomVariation + angularVariation, 0.6, 1.4);
 }
 
 export function selectBassImpactIndex(

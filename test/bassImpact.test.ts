@@ -7,6 +7,8 @@ import {
   mixImpactMusicStrength,
   createBassImpactState,
   readBassImpactWave,
+  sampleEllipticalDistance,
+  sampleImpactHeightVariation,
   sampleBassGridWave,
   sampleBassImpactEnvelope,
   selectBassImpactIndex,
@@ -138,6 +140,31 @@ describe('bass impact animation', () => {
 });
 
 describe('bass grid wave sampling', () => {
+  it('samples rotated ellipses and stable per-cell height variation', () => {
+    const wave = {
+      axisX: 1.6,
+      axisY: 1,
+      rotation: 0,
+      offsetX: 0,
+      offsetY: 0,
+      delay: 0,
+      radiusScale: 0.3,
+      bandScale: 1,
+      heightSeed: 9
+    };
+
+    expect(sampleEllipticalDistance(16, 0, wave))
+      .toBeCloseTo(sampleEllipticalDistance(0, 10, wave), 5);
+    expect(sampleEllipticalDistance(12, 4, { ...wave, rotation: Math.PI / 2 }))
+      .not.toBe(sampleEllipticalDistance(12, 4, wave));
+
+    const variation = sampleImpactHeightVariation(100, 9, 1.2);
+    expect(variation).toBeGreaterThanOrEqual(0.6);
+    expect(variation).toBeLessThanOrEqual(1.4);
+    expect(variation).toBe(sampleImpactHeightVariation(100, 9, 1.2));
+    expect(variation).not.toBe(sampleImpactHeightVariation(101, 9, 1.2));
+  });
+
   it('raises live impact strength with current music energy while retaining the trigger', () => {
     const strong = mixImpactMusicStrength(0.8, 0.9, 0.8);
     const weak = mixImpactMusicStrength(0.8, 0.1, 0.1);
@@ -184,6 +211,19 @@ describe('bass grid wave sampling', () => {
 });
 
 describe('bass impact art direction', () => {
+  it('uses cool blue-purple colors without near-white impact flashes', () => {
+    for (let pulse = 1; pulse <= 12; pulse += 1) {
+      const palette = selectBassImpactPalette('abyss', pulse);
+      for (const color of [palette.start, palette.end, palette.ring]) {
+        const red = color >> 16 & 0xff;
+        const green = color >> 8 & 0xff;
+        const blue = color & 0xff;
+        expect(Math.min(red, green, blue)).toBeLessThan(245);
+        expect(blue).toBeGreaterThan(red);
+      }
+    }
+  });
+
   it('returns deterministic two-color gradients and rotates pairs across pulses', () => {
     const first = selectBassImpactPalette('abyss', 1);
     const repeated = selectBassImpactPalette('abyss', 1);
