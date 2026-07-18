@@ -13,5 +13,7 @@ export const defaultSettings: AppSettings = {
   gridDensity: 'medium',
   ripplesEnabled: true,
   sparksEnabled: true,
-  reactorTheme: 'auto'
+  reactorTheme: 'auto',
+  impactColorStart: '#24105e',
+  impactColorEnd: '#6329b8'
 };

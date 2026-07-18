@@ -3,6 +3,13 @@ import { defaultSettings } from '../src/settings/defaultSettings';
 import { normalizeSettings } from '../src/settings/visualizerSettings';
 
 describe('visualizer settings boundaries', () => {
+  it('uses the approved dark blue-purple impact gradient by default', () => {
+    expect(defaultSettings).toMatchObject({
+      impactColorStart: '#24105e',
+      impactColorEnd: '#6329b8'
+    });
+  });
+
   it('clamps numeric controls and accepts valid switches', () => {
     const settings = normalizeSettings({
       sensitivity: 99,
@@ -31,5 +38,27 @@ describe('visualizer settings boundaries', () => {
     expect(settings.visualIntensity).toBe(1.2);
     expect(settings.gridDensity).toBe(defaultSettings.gridDensity);
     expect(settings.reactorTheme).toBe(defaultSettings.reactorTheme);
+    expect(settings.impactColorStart).toBe(defaultSettings.impactColorStart);
+    expect(settings.impactColorEnd).toBe(defaultSettings.impactColorEnd);
+  });
+
+  it('normalizes valid impact colors and independently rejects malformed values', () => {
+    expect(normalizeSettings({
+      ...defaultSettings,
+      impactColorStart: '#12ABef',
+      impactColorEnd: '#fedcba'
+    })).toMatchObject({
+      impactColorStart: '#12abef',
+      impactColorEnd: '#fedcba'
+    });
+
+    expect(normalizeSettings({
+      ...defaultSettings,
+      impactColorStart: 'purple',
+      impactColorEnd: '#ffff'
+    })).toMatchObject({
+      impactColorStart: defaultSettings.impactColorStart,
+      impactColorEnd: defaultSettings.impactColorEnd
+    });
   });
 });

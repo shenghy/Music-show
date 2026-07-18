@@ -21,8 +21,19 @@ describe('browser settings persistence', () => {
 
   it('saves and reloads normalized visualizer settings', () => {
     const storage = memoryStorage();
-    saveBrowserSettings(storage, { ...defaultSettings, terrainHeight: 1.45, reactorTheme: 'abyss' });
+    saveBrowserSettings(storage, {
+      ...defaultSettings,
+      terrainHeight: 1.45,
+      reactorTheme: 'abyss',
+      impactColorStart: '#123456',
+      impactColorEnd: '#abcdef'
+    });
 
-    expect(loadBrowserSettings(storage)).toMatchObject({ terrainHeight: 1.45, reactorTheme: 'abyss' });
+    expect(loadBrowserSettings(storage)).toMatchObject({
+      terrainHeight: 1.45,
+      reactorTheme: 'abyss',
+      impactColorStart: '#123456',
+      impactColorEnd: '#abcdef'
+    });
   });
 });

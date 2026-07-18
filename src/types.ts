@@ -46,4 +46,6 @@ export interface AppSettings {
   ripplesEnabled: boolean;
   sparksEnabled: boolean;
   reactorTheme: ReactorThemeSelection;
+  impactColorStart: string;
+  impactColorEnd: string;
 }

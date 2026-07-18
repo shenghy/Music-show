@@ -20,8 +20,16 @@ export function normalizeSettings(value: Partial<AppSettings> | null | undefined
     gridDensity: memberOr(source.gridDensity, densities, defaultSettings.gridDensity),
     ripplesEnabled: booleanOr(source.ripplesEnabled, defaultSettings.ripplesEnabled),
     sparksEnabled: booleanOr(source.sparksEnabled, defaultSettings.sparksEnabled),
-    reactorTheme: memberOr(source.reactorTheme, reactorThemes, defaultSettings.reactorTheme)
+    reactorTheme: memberOr(source.reactorTheme, reactorThemes, defaultSettings.reactorTheme),
+    impactColorStart: hexColorOr(source.impactColorStart, defaultSettings.impactColorStart),
+    impactColorEnd: hexColorOr(source.impactColorEnd, defaultSettings.impactColorEnd)
   };
+}
+
+function hexColorOr(value: unknown, fallback: string): string {
+  return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)
+    ? value.toLowerCase()
+    : fallback;
 }
 
 function numberInRange(value: unknown, min: number, max: number, fallback: number): number {
