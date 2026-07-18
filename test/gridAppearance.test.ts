@@ -52,12 +52,12 @@ describe('grid appearance', () => {
     const ends = new Float32Array(6);
     writePulseGradientAttributes(0x4f7dff, 0x9b5cff, starts, ends);
     expect(Array.from(starts)).toEqual([
-      Math.fround(0x4f / 255), Math.fround(0x7d / 255), 1,
-      Math.fround(0x4f / 255), Math.fround(0x7d / 255), 1
+      Math.fround(0.0781874218051863), Math.fround(0.205078736390317), 1,
+      Math.fround(0.0781874218051863), Math.fround(0.205078736390317), 1
     ]);
     expect(Array.from(ends)).toEqual([
-      Math.fround(0x9b / 255), Math.fround(0x5c / 255), 1,
-      Math.fround(0x9b / 255), Math.fround(0x5c / 255), 1
+      Math.fround(0.327778098056542), Math.fround(0.107023102978268), 1,
+      Math.fround(0.327778098056542), Math.fround(0.107023102978268), 1
     ]);
   });
 

@@ -69,12 +69,12 @@ export function writePulseGradientAttributes(
   startTarget: Float32Array,
   endTarget: Float32Array
 ): void {
-  const startR = ((start >>> 16) & 0xff) / 255;
-  const startG = ((start >>> 8) & 0xff) / 255;
-  const startB = (start & 0xff) / 255;
-  const endR = ((end >>> 16) & 0xff) / 255;
-  const endG = ((end >>> 8) & 0xff) / 255;
-  const endB = (end & 0xff) / 255;
+  const startR = srgbByteToLinear((start >>> 16) & 0xff);
+  const startG = srgbByteToLinear((start >>> 8) & 0xff);
+  const startB = srgbByteToLinear(start & 0xff);
+  const endR = srgbByteToLinear((end >>> 16) & 0xff);
+  const endG = srgbByteToLinear((end >>> 8) & 0xff);
+  const endB = srgbByteToLinear(end & 0xff);
   const length = Math.min(startTarget.length, endTarget.length) - 2;
   for (let offset = 0; offset < length; offset += 3) {
     startTarget[offset] = startR;
@@ -84,6 +84,13 @@ export function writePulseGradientAttributes(
     endTarget[offset + 1] = endG;
     endTarget[offset + 2] = endB;
   }
+}
+
+function srgbByteToLinear(value: number): number {
+  const channel = value / 255;
+  return channel <= 0.04045
+    ? channel / 12.92
+    : ((channel + 0.055) / 1.055) ** 2.4;
 }
 
 export function sampleGlassOpacity(fresnel: number): number {
