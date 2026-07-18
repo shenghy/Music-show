@@ -3,7 +3,10 @@ import {
   STAGE_DUST_CAPACITY,
   STAGE_LIGHT_COUNT,
   STAGE_LIGHT_STRIDE,
+  MOONLIGHT_COLORS,
+  MOONLIGHT_COUNT,
   createStageDustSeed,
+  sampleMoonlightIntensity,
   writeStageLightRig
 } from '../src/visual/stageDust';
 
@@ -11,6 +14,16 @@ describe('stage dust rig', () => {
   it('defines seven invisible lights and a dense dust field', () => {
     expect(STAGE_LIGHT_COUNT).toBe(7);
     expect(STAGE_DUST_CAPACITY).toBeGreaterThanOrEqual(1000);
+  });
+
+  it('defines five analogous moonlights with bounded music response', () => {
+    expect(MOONLIGHT_COUNT).toBe(5);
+    expect(MOONLIGHT_COLORS).toHaveLength(5);
+    expect(new Set(MOONLIGHT_COLORS).size).toBe(5);
+    expect(sampleMoonlightIntensity(0.9, 0.8, 0.7))
+      .toBeGreaterThan(sampleMoonlightIntensity(0.1, 0.1, 0));
+    expect(sampleMoonlightIntensity(Infinity, 4, 4)).toBeLessThanOrEqual(18);
+    expect(sampleMoonlightIntensity(Number.NaN, Number.NaN, Number.NaN)).toBeGreaterThanOrEqual(0);
   });
 
   it('creates deterministic reusable particle seeds', () => {

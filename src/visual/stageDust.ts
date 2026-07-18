@@ -3,12 +3,18 @@ import { mapBeatIntervalToLightSpeed } from './tempoTracker';
 export const STAGE_LIGHT_COUNT = 7;
 export const STAGE_DUST_CAPACITY = 1200;
 export const STAGE_LIGHT_STRIDE = 11;
+export const MOONLIGHT_COUNT = 5;
+export const MOONLIGHT_COLORS = [0x8ecbff, 0x61d8ff, 0x718cff, 0x9a7dff, 0x62bfff] as const;
 
 export type StageLightEnergy = {
   volume: number;
   mid: number;
   treble: number;
 };
+
+export function sampleMoonlightIntensity(volume: number, mid: number, beat: number): number {
+  return Math.min(18, 4.2 + clamp(volume) * 6.2 + clamp(mid) * 3.8 + clamp(beat) * 2.2);
+}
 
 const COLORS = [
   [0.29, 0.66, 1],
