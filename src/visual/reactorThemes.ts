@@ -1,4 +1,4 @@
-import type { ReactorTheme, ReactorThemeSelection, VisualTheme } from '../types';
+import type { GridTheme, ReactorTheme, ReactorThemeSelection, VisualTheme } from '../types';
 
 export type ReactorThemeConfig = {
   background: number;
@@ -12,6 +12,8 @@ export type ReactorThemeConfig = {
   readonly atmosphere: number;
   readonly aurora: number;
 };
+
+export type GridThemeConfig = Pick<ReactorThemeConfig, 'base' | 'core' | 'gradient'>;
 
 export const REACTOR_THEMES: Record<ReactorTheme, ReactorThemeConfig> = {
   violet: {
@@ -52,8 +54,24 @@ export const REACTOR_THEMES: Record<ReactorTheme, ReactorThemeConfig> = {
   }
 };
 
-export function mixThemeGradient(theme: ReactorTheme, amount: number): number {
-  const gradient = REACTOR_THEMES[theme].gradient;
+export const GRID_THEMES: Record<GridTheme, GridThemeConfig> = {
+  violet: REACTOR_THEMES.violet,
+  abyss: REACTOR_THEMES.abyss,
+  magma: REACTOR_THEMES.magma,
+  black: {
+    base: 0x080a0d,
+    core: 0x8b96a5,
+    gradient: [0x020304, 0x11161d, 0x36404b, 0xaab6c4]
+  },
+  techGreen: {
+    base: 0x031c13,
+    core: 0x39ff88,
+    gradient: [0x011008, 0x064e32, 0x18c96e, 0xa7ffd0]
+  }
+};
+
+export function mixThemeGradient(theme: GridTheme, amount: number): number {
+  const gradient = GRID_THEMES[theme].gradient;
   const clampedAmount = Number.isNaN(amount) ? 0 : Math.min(1, Math.max(0, amount));
   const scaledAmount = clampedAmount * (gradient.length - 1);
   const stopIndex = Math.min(Math.floor(scaledAmount), gradient.length - 2);
@@ -73,10 +91,18 @@ function mixColorChannel(start: number, end: number, amount: number, shift: numb
 }
 
 export function resolveReactorTheme(selection: ReactorThemeSelection, semanticTheme: VisualTheme): ReactorTheme {
-  if (selection !== 'auto') {
+  if (selection === 'violet' || selection === 'abyss' || selection === 'magma') {
     return selection;
   }
 
+  return resolveSemanticTheme(semanticTheme);
+}
+
+export function resolveGridTheme(selection: ReactorThemeSelection, semanticTheme: VisualTheme): GridTheme {
+  return selection === 'auto' ? resolveSemanticTheme(semanticTheme) : selection;
+}
+
+function resolveSemanticTheme(semanticTheme: VisualTheme): ReactorTheme {
   if (semanticTheme === 'sea') {
     return 'abyss';
   }

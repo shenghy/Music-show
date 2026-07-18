@@ -42,6 +42,11 @@ describe('visualizer settings boundaries', () => {
     expect(settings.impactColorEnd).toBe(defaultSettings.impactColorEnd);
   });
 
+  it('accepts both persistent grid-only theme selections', () => {
+    expect(normalizeSettings({ reactorTheme: 'black' }).reactorTheme).toBe('black');
+    expect(normalizeSettings({ reactorTheme: 'techGreen' }).reactorTheme).toBe('techGreen');
+  });
+
   it('normalizes valid impact colors and independently rejects malformed values', () => {
     expect(normalizeSettings({
       ...defaultSettings,

@@ -1,11 +1,25 @@
 import { describe, expect, it } from 'vitest';
-import { REACTOR_THEMES, mixThemeGradient, resolveReactorTheme } from '../src/visual/reactorThemes';
+import {
+  GRID_THEMES,
+  REACTOR_THEMES,
+  mixThemeGradient,
+  resolveGridTheme,
+  resolveReactorTheme
+} from '../src/visual/reactorThemes';
 
 describe('reactor theme configuration', () => {
   it('provides three distinct authored palettes', () => {
     expect(Object.keys(REACTOR_THEMES)).toEqual(['violet', 'abyss', 'magma']);
     expect(new Set(Object.values(REACTOR_THEMES).map((theme) => theme.core)).size).toBe(3);
     expect(REACTOR_THEMES.violet.bloom).toBeGreaterThan(0);
+  });
+
+  it('adds authored black and tech-green grid palettes', () => {
+    expect(Object.keys(GRID_THEMES)).toEqual(['violet', 'abyss', 'magma', 'black', 'techGreen']);
+    expect(GRID_THEMES.black.gradient).toEqual([0x020304, 0x11161d, 0x36404b, 0xaab6c4]);
+    expect(GRID_THEMES.techGreen.gradient).toEqual([0x011008, 0x064e32, 0x18c96e, 0xa7ffd0]);
+    expect(GRID_THEMES.black.core).toBe(0x8b96a5);
+    expect(GRID_THEMES.techGreen.core).toBe(0x39ff88);
   });
 
   it('keeps every theme inside one deep-blue sky and fog environment', () => {
@@ -75,5 +89,13 @@ describe('reactor theme configuration', () => {
     expect(resolveReactorTheme('auto', 'city')).toBe('violet');
     expect(resolveReactorTheme('auto', 'landscape')).toBe('magma');
     expect(resolveReactorTheme('magma', 'sea')).toBe('magma');
+  });
+
+  it('keeps grid-only choices out of scene-theme resolution', () => {
+    expect(resolveReactorTheme('black', 'sea')).toBe('abyss');
+    expect(resolveReactorTheme('techGreen', 'landscape')).toBe('magma');
+    expect(resolveGridTheme('black', 'sea')).toBe('black');
+    expect(resolveGridTheme('techGreen', 'landscape')).toBe('techGreen');
+    expect(resolveGridTheme('auto', 'city')).toBe('violet');
   });
 });

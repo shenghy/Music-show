@@ -1,6 +1,7 @@
 export type VisualTheme = 'sea' | 'love_duet' | 'landscape' | 'city' | 'abstract';
 export type ReactorTheme = 'violet' | 'abyss' | 'magma';
-export type ReactorThemeSelection = 'auto' | ReactorTheme;
+export type GridTheme = ReactorTheme | 'black' | 'techGreen';
+export type ReactorThemeSelection = 'auto' | GridTheme;
 export type GridDensity = 'low' | 'medium' | 'high';
 
 export interface Track {

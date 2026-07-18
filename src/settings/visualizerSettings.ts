@@ -2,7 +2,9 @@ import { defaultSettings } from './defaultSettings.js';
 import type { AppSettings, GridDensity, ReactorThemeSelection, VisualTheme } from '../types.js';
 
 const visualThemes: VisualTheme[] = ['sea', 'love_duet', 'landscape', 'city', 'abstract'];
-const reactorThemes: ReactorThemeSelection[] = ['auto', 'violet', 'abyss', 'magma'];
+const reactorThemes: ReactorThemeSelection[] = [
+  'auto', 'violet', 'abyss', 'magma', 'black', 'techGreen'
+];
 const densities: GridDensity[] = ['low', 'medium', 'high'];
 
 export function normalizeSettings(value: Partial<AppSettings> | null | undefined): AppSettings {
