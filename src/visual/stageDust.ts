@@ -4,6 +4,12 @@ export const STAGE_LIGHT_COUNT = 7;
 export const STAGE_DUST_CAPACITY = 1200;
 export const STAGE_LIGHT_STRIDE = 11;
 
+export type StageLightEnergy = {
+  volume: number;
+  mid: number;
+  treble: number;
+};
+
 const COLORS = [
   [0.29, 0.66, 1],
   [0.33, 0.85, 1],
@@ -22,10 +28,15 @@ export function createStageDustSeed(index: number, target = new Float32Array(4))
 export function writeStageLightRig(
   elapsed: number,
   beatInterval: number,
+  energy: StageLightEnergy,
   target = new Float32Array(STAGE_LIGHT_COUNT * STAGE_LIGHT_STRIDE)
 ): Float32Array {
   const time = Math.max(0, Number.isFinite(elapsed) ? elapsed : 0);
   const speed = mapBeatIntervalToLightSpeed(beatInterval);
+  const volume = clamp(energy?.volume);
+  const mid = clamp(energy?.mid);
+  const treble = clamp(energy?.treble);
+  const energyBoost = Math.min(1.45, 0.75 + volume * 0.65 + mid * 0.25 + treble * 0.35);
   for (let index = 0; index < STAGE_LIGHT_COUNT; index += 1) {
     const offset = index * STAGE_LIGHT_STRIDE;
     const phase = index * 0.897 + time * speed * (0.72 + index * 0.055);
@@ -51,9 +62,16 @@ export function writeStageLightRig(
     target[offset + 7] = color[1];
     target[offset + 8] = color[2];
     target[offset + 9] = 0.91 + hash(index, 13) * 0.05;
-    target[offset + 10] = 0.38 + 0.62 * Math.pow(0.5 + 0.5 * Math.sin(phase * 1.8), 2);
+    target[offset + 10] = Math.min(
+      1.45,
+      (0.38 + 0.62 * Math.pow(0.5 + 0.5 * Math.sin(phase * 1.8), 2)) * energyBoost
+    );
   }
   return target;
+}
+
+function clamp(value: number): number {
+  return Math.min(1, Math.max(0, Number.isFinite(value) ? value : 0));
 }
 
 function hash(value: number, salt: number): number {

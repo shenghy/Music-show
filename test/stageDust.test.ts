@@ -21,8 +21,9 @@ describe('stage dust rig', () => {
   });
 
   it('writes finite normalized light directions and reacts to tempo', () => {
-    const fast = writeStageLightRig(2, 0.3, new Float32Array(STAGE_LIGHT_COUNT * STAGE_LIGHT_STRIDE));
-    const slow = writeStageLightRig(2, 1, new Float32Array(STAGE_LIGHT_COUNT * STAGE_LIGHT_STRIDE));
+    const energy = { volume: 0.6, mid: 0.5, treble: 0.7 };
+    const fast = writeStageLightRig(2, 0.3, energy, new Float32Array(STAGE_LIGHT_COUNT * STAGE_LIGHT_STRIDE));
+    const slow = writeStageLightRig(2, 1, energy, new Float32Array(STAGE_LIGHT_COUNT * STAGE_LIGHT_STRIDE));
     expect(fast).not.toEqual(slow);
     for (let i = 0; i < STAGE_LIGHT_COUNT; i += 1) {
       const o = i * STAGE_LIGHT_STRIDE;
@@ -32,5 +33,27 @@ describe('stage dust rig', () => {
       expect(fast[o + 10]).toBeGreaterThanOrEqual(0);
     }
     expect(Array.from(fast).every(Number.isFinite)).toBe(true);
+  });
+
+  it('makes all seven dust light paths brighter with music energy', () => {
+    const quiet = writeStageLightRig(
+      2,
+      0.6,
+      { volume: 0, mid: 0, treble: 0 },
+      new Float32Array(STAGE_LIGHT_COUNT * STAGE_LIGHT_STRIDE)
+    );
+    const loud = writeStageLightRig(
+      2,
+      0.6,
+      { volume: 0.9, mid: 0.7, treble: 0.8 },
+      new Float32Array(STAGE_LIGHT_COUNT * STAGE_LIGHT_STRIDE)
+    );
+    const sumStrengths = (rig: Float32Array) => Array.from(
+      { length: STAGE_LIGHT_COUNT },
+      (_, index) => rig[index * STAGE_LIGHT_STRIDE + 10]
+    ).reduce((sum, value) => sum + value, 0);
+
+    expect(sumStrengths(loud)).toBeGreaterThan(sumStrengths(quiet));
+    expect(Array.from(loud).every(Number.isFinite)).toBe(true);
   });
 });
