@@ -53,6 +53,10 @@ import {
   selectPulseColorPair
 } from './gridAppearance';
 import { NIGHT_SKY_CAPACITY, createNightStarSeed } from './nightSky';
+import {
+  IMPACT_TINT_RESPONSE,
+  selectImpactTintColor
+} from './impactTint';
 import { dampTerrainValue, type TerrainSample } from './reactorTerrain';
 import { mixThemeGradient, REACTOR_THEMES, resolveReactorTheme } from './reactorThemes';
 import {
@@ -178,7 +182,7 @@ export function getGlassGridRenderConfig() {
   return {
     terrainMeshes: 2,
     passes: 2,
-    dynamicGlowAttributes: 3,
+    dynamicGlowAttributes: 4,
     shellDepthWrite: false,
     sharedInstanceTransforms: true,
     faceOpacity: GLASS_LAYERS.faceOpacity,
@@ -186,6 +190,10 @@ export function getGlassGridRenderConfig() {
     impactRingMeshes: 0,
     impactEmissiveColorSource: IMPACT_EMISSIVE_COLOR_SOURCE.source,
     impactUsesThemeHighlight: IMPACT_EMISSIVE_COLOR_SOURCE.usesThemeHighlight,
+    impactTintComponents: IMPACT_EMISSIVE_COLOR_SOURCE.extraGpuAttributes,
+    impactTintSurfaceStage: 'afterBaseColor',
+    innerImpactTint: true,
+    baseInstanceColorPreserved: true,
     widthScale: GRID_COLUMN_WIDTH_SCALE,
     ...GLASS_APPEARANCE,
     ...VISUAL_RESPONSE
@@ -449,6 +457,7 @@ export class ParticleDirector {
   private bassImpactPrimary = new Float32Array();
   private bassImpactSecondary = new Float32Array();
   private impactGlow = new Float32Array();
+  private impactTint = new Float32Array();
   private pulseGlow = new Float32Array();
   private pulseHue = new Float32Array();
   private bassImpactPrimaryColors = new Uint32Array();
@@ -456,7 +465,7 @@ export class ParticleDirector {
   private readonly bassGridWaveSample: BassGridWaveSample = { lift: 0, primary: 0, secondary: 0, glow: 0 };
   private readonly bassBeamAxis = new THREE.Vector3(0, 1, 0);
   private readonly bassImpactNormal = new THREE.Vector3();
-  private readonly bassImpactColor = new THREE.Color();
+  private readonly impactTintColor = new THREE.Color();
   private sparkCursor = 0;
   private fireworkCursor = 0;
   private treblePeakCursor = 0;
@@ -676,20 +685,25 @@ export class ParticleDirector {
       );
       this.color.setHex(mixThemeGradient(this.currentTheme, colorAmount));
       const primaryImpact = this.bassImpactPrimary[index];
-      if (primaryImpact > 0) {
-        this.bassImpactColor.setHex(this.bassImpactPrimaryColors[index]);
-        this.color.lerp(this.bassImpactColor, Math.min(0.96, primaryImpact));
-      }
       const secondaryImpact = this.bassImpactSecondary[index];
-      if (secondaryImpact > 0) {
-        this.bassImpactColor.setHex(this.bassImpactSecondaryColors[index]);
-        this.color.lerp(this.bassImpactColor, Math.min(0.9, secondaryImpact));
+      const impactTint = selectImpactTintColor(
+        this.bassImpactPrimaryColors[index],
+        primaryImpact,
+        this.bassImpactSecondaryColors[index],
+        secondaryImpact
+      );
+      const tintOffset = index * 3;
+      if (impactTint !== 0) {
+        this.impactTintColor.setHex(impactTint);
+        this.impactTint[tintOffset] = this.impactTintColor.r;
+        this.impactTint[tintOffset + 1] = this.impactTintColor.g;
+        this.impactTint[tintOffset + 2] = this.impactTintColor.b;
+      } else {
+        this.impactTint[tintOffset] = 0;
+        this.impactTint[tintOffset + 1] = 0;
+        this.impactTint[tintOffset + 2] = 0;
       }
-      const impactAmount = Math.max(primaryImpact, secondaryImpact);
       maxImpactGlow = Math.max(maxImpactGlow, this.impactGlow[index]);
-      if (impactAmount > 0) {
-        this.color.multiplyScalar(1 + impactAmount * 0.48);
-      }
       this.terrain.setColorAt(index, this.color);
       if (
         this.localPulseSource[index] > 0.38
@@ -719,6 +733,7 @@ export class ParticleDirector {
       this.terrain.instanceColor.needsUpdate = true;
     }
     (this.terrain.geometry.getAttribute('impactGlow') as THREE.InstancedBufferAttribute).needsUpdate = true;
+    (this.terrain.geometry.getAttribute('impactTint') as THREE.InstancedBufferAttribute).needsUpdate = true;
     (this.terrain.geometry.getAttribute('pulseGlow') as THREE.InstancedBufferAttribute).needsUpdate = true;
     this.pulseTopGlows.count = pulseTopGlowCount;
     this.pulseTopGlows.visible = pulseTopGlowCount > 0;
@@ -827,6 +842,7 @@ export class ParticleDirector {
     this.bassImpactPrimary = new Float32Array(count);
     this.bassImpactSecondary = new Float32Array(count);
     this.impactGlow = new Float32Array(count);
+    this.impactTint = new Float32Array(count * 3);
     this.pulseGlow = new Float32Array(count);
     this.pulseHue = new Float32Array(count);
     this.bassImpactPrimaryColors = new Uint32Array(count);
@@ -845,6 +861,10 @@ export class ParticleDirector {
     geometry.setAttribute(
       'impactGlow',
       new THREE.InstancedBufferAttribute(this.impactGlow, 1).setUsage(THREE.DynamicDrawUsage)
+    );
+    geometry.setAttribute(
+      'impactTint',
+      new THREE.InstancedBufferAttribute(this.impactTint, 3).setUsage(THREE.DynamicDrawUsage)
     );
     geometry.setAttribute(
       'pulseGlow',
@@ -1272,6 +1292,8 @@ export class ParticleDirector {
     this.bassImpactLift.fill(0);
     this.bassImpactPrimary.fill(0);
     this.bassImpactSecondary.fill(0);
+    this.impactGlow.fill(0);
+    this.impactTint.fill(0);
     this.bassImpactPrimaryColors.fill(0);
     this.bassImpactSecondaryColors.fill(0);
     this.bassImpactCursor = 0;
@@ -1789,16 +1811,16 @@ function createGradientTerrainMaterial(theme: ReactorTheme): THREE.MeshStandardM
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
-        '#include <common>\nattribute float impactGlow;\nattribute float pulseGlow;\nattribute float pulseHue;\nvarying float vColumnY;\nvarying vec2 vGridPosition;\nvarying float vImpactGlow;\nvarying float vPulseGlow;\nvarying float vPulseHue;'
+        '#include <common>\nattribute float impactGlow;\nattribute vec3 impactTint;\nattribute float pulseGlow;\nattribute float pulseHue;\nvarying float vColumnY;\nvarying vec2 vGridPosition;\nvarying float vImpactGlow;\nvarying vec3 vImpactTint;\nvarying float vPulseGlow;\nvarying float vPulseHue;'
       )
       .replace(
         '#include <begin_vertex>',
-        '#include <begin_vertex>\nvColumnY = position.y;\nvGridPosition = vec2(instanceMatrix[3].x, instanceMatrix[3].z);\nvImpactGlow = impactGlow;\nvPulseGlow = pulseGlow;\nvPulseHue = pulseHue;'
+        '#include <begin_vertex>\nvColumnY = position.y;\nvGridPosition = vec2(instanceMatrix[3].x, instanceMatrix[3].z);\nvImpactGlow = impactGlow;\nvImpactTint = impactTint;\nvPulseGlow = pulseGlow;\nvPulseHue = pulseHue;'
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nuniform float time;\nuniform float tempo;\nuniform vec3 bottomColor;\nuniform vec3 topColor;\nuniform vec3 accentColor;\nuniform float fresnelStrength;\nuniform float iridescenceStrength;\nuniform float flowSpeed;\nuniform float interiorLight;\nuniform vec3 coreColor;\nvarying float vColumnY;\nvarying vec2 vGridPosition;\nvarying float vImpactGlow;\nvarying float vPulseGlow;\nvarying float vPulseHue;'
+        '#include <common>\nuniform float time;\nuniform float tempo;\nuniform vec3 bottomColor;\nuniform vec3 topColor;\nuniform vec3 accentColor;\nuniform float fresnelStrength;\nuniform float iridescenceStrength;\nuniform float flowSpeed;\nuniform float interiorLight;\nuniform vec3 coreColor;\nvarying float vColumnY;\nvarying vec2 vGridPosition;\nvarying float vImpactGlow;\nvarying vec3 vImpactTint;\nvarying float vPulseGlow;\nvarying float vPulseHue;'
       )
       .replace(
         'vec4 diffuseColor = vec4( diffuse, opacity );',
@@ -1826,17 +1848,24 @@ function createGradientTerrainMaterial(theme: ReactorTheme): THREE.MeshStandardM
           float frostedNoise = 0.5 + 0.5 * sin(vGridPosition.x * 0.41 + vGridPosition.y * 0.37 + vColumnY * 7.0);
           float shellAlpha = mix(${GLASS_LAYERS.faceOpacity.toFixed(2)}, ${GLASS_LAYERS.edgeOpacity.toFixed(2)}, fresnel);
           shellAlpha *= 0.82 + frostedNoise * 0.18;
-          vec4 diffuseColor = vec4(diffuse * columnGradient, shellAlpha);`
+           vec4 diffuseColor = vec4(diffuse * columnGradient, shellAlpha);`
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+         float impactTintMix = smoothstep(${IMPACT_TINT_RESPONSE.edgeStart.toFixed(2)}, ${IMPACT_TINT_RESPONSE.fullAt.toFixed(2)}, vImpactGlow)
+           * ${IMPACT_TINT_RESPONSE.surfaceMix.toFixed(2)};
+         diffuseColor.rgb = mix(diffuseColor.rgb, vImpactTint, impactTintMix);`
       )
       .replace(
         'vec3 totalEmissiveRadiance = emissive;',
         `vec3 totalEmissiveRadiance = emissive
           + coreColor * interiorTransmission * 0.55
           + pulseColor * vPulseGlow * ${VISUAL_RESPONSE.pulseEmissive.toFixed(2)} * (0.42 + verticalMix * 0.58)
-          + vColor * vImpactGlow * ${VISUAL_RESPONSE.impactEmissive.toFixed(2)};`
+          + vImpactTint * vImpactGlow * ${VISUAL_RESPONSE.impactEmissive.toFixed(2)};`
       );
   };
-  material.customProgramCacheKey = () => 'music-show-pulse-glass-v4';
+  material.customProgramCacheKey = () => 'music-show-impact-tint-v5';
   return material;
 }
 
@@ -1856,14 +1885,20 @@ function createInnerTerrainMaterial(theme: ReactorTheme): THREE.ShaderMaterial {
     vertexShader: `
       attribute float pulseGlow;
       attribute float pulseHue;
+      attribute float impactGlow;
+      attribute vec3 impactTint;
       varying float vColumnY;
       varying float vPulseGlow;
       varying float vPulseHue;
+      varying float vImpactGlow;
+      varying vec3 vImpactTint;
       varying vec3 vInstanceColor;
       void main() {
         vColumnY = position.y;
         vPulseGlow = pulseGlow;
         vPulseHue = pulseHue;
+        vImpactGlow = impactGlow;
+        vImpactTint = impactTint;
         #ifdef USE_INSTANCING_COLOR
           vInstanceColor = instanceColor;
         #else
@@ -1879,6 +1914,8 @@ function createInnerTerrainMaterial(theme: ReactorTheme): THREE.ShaderMaterial {
       varying float vColumnY;
       varying float vPulseGlow;
       varying float vPulseHue;
+      varying float vImpactGlow;
+      varying vec3 vImpactTint;
       varying vec3 vInstanceColor;
       void main() {
         float vertical = smoothstep(0.02, 0.98, vColumnY);
@@ -1893,7 +1930,12 @@ function createInnerTerrainMaterial(theme: ReactorTheme): THREE.ShaderMaterial {
         float brightness = min(${GLASS_LAYERS.innerGlowMax.toFixed(2)}, 0.18 + interiorLight * 0.32 + pulse * 0.34);
         vec3 color = mix(vInstanceColor, coreColor, 0.58) * brightness;
         color += pulseColor * pulse * ${VISUAL_RESPONSE.pulseEmissive.toFixed(2)} * (0.38 + vertical * 0.62);
-        float alpha = clamp(0.08 + interiorLight * 0.2 + pulse * 0.16, 0.05, 0.38);
+        float impactTintMix = smoothstep(${IMPACT_TINT_RESPONSE.edgeStart.toFixed(2)}, ${IMPACT_TINT_RESPONSE.fullAt.toFixed(2)}, vImpactGlow)
+          * ${IMPACT_TINT_RESPONSE.innerMix.toFixed(2)};
+        vec3 impactInterior = vImpactTint * (0.55 + brightness * 0.45);
+        color = mix(color, impactInterior, impactTintMix);
+        color += vImpactTint * vImpactGlow * 0.22;
+        float alpha = clamp(0.08 + interiorLight * 0.2 + pulse * 0.16 + impactTintMix * 0.06, 0.05, 0.38);
         gl_FragColor = vec4(color, alpha);
       }
     `

@@ -16,11 +16,11 @@ import {
 } from '../src/visual/gridAppearance';
 
 describe('grid appearance', () => {
-  it('uses each affected column color for impact emissive without an extra GPU attribute', () => {
+  it('uses a dedicated three-component impact tint instead of the theme highlight', () => {
     expect(IMPACT_EMISSIVE_COLOR_SOURCE).toEqual({
-      source: 'instanceColor',
+      source: 'impactTint',
       usesThemeHighlight: false,
-      extraGpuAttributes: 0
+      extraGpuAttributes: 3
     });
   });
 

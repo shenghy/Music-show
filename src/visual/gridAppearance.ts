@@ -25,9 +25,9 @@ export const PULSE_LIGHT_RESPONSE = Object.freeze({
 });
 
 export const IMPACT_EMISSIVE_COLOR_SOURCE = Object.freeze({
-  source: 'instanceColor' as const,
+  source: 'impactTint' as const,
   usesThemeHighlight: false,
-  extraGpuAttributes: 0
+  extraGpuAttributes: 3
 });
 
 const PULSE_COLOR_PAIRS = [

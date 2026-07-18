@@ -70,14 +70,18 @@ describe('planet horizon camera rig', () => {
     expect(getGlassGridRenderConfig()).toMatchObject({
       terrainMeshes: 2,
       passes: 2,
-      dynamicGlowAttributes: 3,
+      dynamicGlowAttributes: 4,
       shellDepthWrite: false,
       sharedInstanceTransforms: true,
       faceOpacity: 0.4,
       edgeOpacity: 0.65,
       impactRingMeshes: 0,
-      impactEmissiveColorSource: 'instanceColor',
+      impactEmissiveColorSource: 'impactTint',
       impactUsesThemeHighlight: false,
+      impactTintComponents: 3,
+      impactTintSurfaceStage: 'afterBaseColor',
+      innerImpactTint: true,
+      baseInstanceColorPreserved: true,
       widthScale: 0.9
     });
     expect(getGlassGridRenderConfig()).not.toHaveProperty('stageLights');
