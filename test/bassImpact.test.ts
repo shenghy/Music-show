@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   advanceBassImpact,
   createBassImpactProfile,
+  mixImpactMusicStrength,
   createBassImpactState,
   sampleBassGridWave,
   sampleBassImpactEnvelope,
@@ -100,6 +101,18 @@ describe('bass impact animation', () => {
 });
 
 describe('bass grid wave sampling', () => {
+  it('raises live impact strength with current music energy while retaining the trigger', () => {
+    const strong = mixImpactMusicStrength(0.8, 0.9, 0.8);
+    const weak = mixImpactMusicStrength(0.8, 0.1, 0.1);
+
+    expect(strong).toBeGreaterThan(weak);
+    expect(mixImpactMusicStrength(1, 0, 0)).toBeCloseTo(0.4);
+    expect([
+      mixImpactMusicStrength(Number.NaN, Infinity, -Infinity),
+      mixImpactMusicStrength(4, 4, 4)
+    ].every((value) => Number.isFinite(value) && value >= 0 && value <= 1)).toBe(true);
+  });
+
   it('forms a leading primary wave and a delayed secondary wave', () => {
     const primary = sampleBassGridWave(15, 100, 0.5, 1);
     const secondary = sampleBassGridWave(11.7, 100, 0.5, 1);
@@ -110,19 +123,21 @@ describe('bass grid wave sampling', () => {
     expect(secondary.secondary).toBeGreaterThan(secondary.primary);
     expect(primary.lift).toBeGreaterThan(0);
     expect(secondary.lift).toBeGreaterThan(0);
+    expect(primary.glow).toBeGreaterThan(0.7);
+    expect(sampleBassGridWave(45, 100, 0.5, 1).glow).toBe(0);
   });
 
   it('leaves distant cells untouched and sanitizes invalid values', () => {
     const distant = sampleBassGridWave(44, 100, 0.5, 1);
     const invalid = sampleBassGridWave(Number.NaN, 0, Number.POSITIVE_INFINITY, Number.NaN);
 
-    expect(distant).toEqual({ lift: 0, primary: 0, secondary: 0 });
+    expect(distant).toEqual({ lift: 0, primary: 0, secondary: 0, glow: 0 });
     expect(Object.values(invalid).every(Number.isFinite)).toBe(true);
     expect(Object.values(invalid).every((value) => value >= 0 && value <= 1)).toBe(true);
   });
 
   it('reuses a caller-provided wave sample target', () => {
-    const target = { lift: 0, primary: 0, secondary: 0 };
+    const target = { lift: 0, primary: 0, secondary: 0, glow: 0 };
     const result = sampleBassGridWave(15, 100, 0.5, 0.75, target);
 
     expect(result).toBe(target);

@@ -46,6 +46,7 @@ export type BassGridWaveSample = {
   lift: number;
   primary: number;
   secondary: number;
+  glow: number;
 };
 
 const IMPACT_PALETTES: readonly BassImpactPalette[] = [
@@ -157,10 +158,11 @@ export function sampleBassGridWave(
     ? profileOrTarget
     : undefined;
   target = profile ? target : profileOrTarget as BassGridWaveSample | undefined;
-  const result = target ?? { lift: 0, primary: 0, secondary: 0 };
+  const result = target ?? { lift: 0, primary: 0, secondary: 0, glow: 0 };
   result.lift = 0;
   result.primary = 0;
   result.secondary = 0;
+  result.glow = 0;
 
   if (!Number.isFinite(distance) || distance < 0 || !Number.isFinite(gridSize) || gridSize <= 0) {
     return result;
@@ -185,7 +187,19 @@ export function sampleBassGridWave(
   result.primary = primary;
   result.secondary = secondary;
   result.lift = Math.max(primary, secondary * 0.72);
+  result.glow = clampFinite(Math.max(primary, secondary * 0.84) * (0.55 + strength * 0.75), 0, 1);
   return result;
+}
+
+export function mixImpactMusicStrength(
+  triggerBass: number,
+  liveBass: number,
+  beatPulse: number
+): number {
+  const trigger = clampFinite(triggerBass, 0, 1);
+  const live = clampFinite(liveBass, 0, 1);
+  const beat = clampFinite(beatPulse, 0, 1);
+  return clampFinite(trigger * 0.4 + (live * 0.8 + beat * 0.2) * 0.6, 0, 1);
 }
 
 export function selectBassImpactPalette(theme: ReactorTheme, pulseIndex: number): BassImpactPalette {
