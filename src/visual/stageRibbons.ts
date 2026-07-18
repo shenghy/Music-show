@@ -40,19 +40,19 @@ export function sampleStageRibbonResponse(
   bass: number,
   mid: number,
   treble: number,
-  beat: number
+  beat: number,
+  target: StageRibbonResponse = { width: 0, speed: 0, bend: 0, shimmer: 0, opacity: 0 }
 ): StageRibbonResponse {
   const safeBass = clamp(bass);
   const safeMid = clamp(mid);
   const safeTreble = clamp(treble);
   const safeBeat = clamp(beat);
-  return {
-    width: 0.72 + safeBass * 0.56,
-    speed: 0.08 + safeMid * 0.52 + safeBeat * 0.12,
-    bend: 0.08 + safeMid * 0.18 + safeBass * 0.08 + safeBeat * 0.08,
-    shimmer: 0.08 + safeTreble * 0.32 + safeBeat * 0.08,
-    opacity: 0.12 + safeBass * 0.1 + safeMid * 0.1 + safeTreble * 0.06 + safeBeat * 0.04
-  };
+  target.width = 0.72 + safeBass * 0.56;
+  target.speed = 0.08 + safeMid * 0.52 + safeBeat * 0.12;
+  target.bend = 0.08 + safeMid * 0.18 + safeBass * 0.08 + safeBeat * 0.08;
+  target.shimmer = 0.08 + safeTreble * 0.32 + safeBeat * 0.08;
+  target.opacity = 0.12 + safeBass * 0.1 + safeMid * 0.1 + safeTreble * 0.06 + safeBeat * 0.04;
+  return target;
 }
 
 function clamp(value: number): number {

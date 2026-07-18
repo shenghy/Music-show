@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   STAGE_DUST_CAPACITY,
+  STAGE_DUST_VISIBILITY,
   STAGE_LIGHT_COUNT,
   STAGE_LIGHT_STRIDE,
   MOONLIGHT_COLORS,
@@ -14,6 +15,7 @@ describe('stage dust rig', () => {
   it('defines seven invisible lights and a dense dust field', () => {
     expect(STAGE_LIGHT_COUNT).toBe(7);
     expect(STAGE_DUST_CAPACITY).toBeGreaterThanOrEqual(1000);
+    expect(STAGE_DUST_VISIBILITY).toBeCloseTo(0.15);
   });
 
   it('defines five analogous moonlights with bounded music response', () => {

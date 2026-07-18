@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { AppSettings, AudioFeatures, GridDensity, ReactorTheme, SongInsight } from '../types';
 import {
   createFireworkLaunch,
@@ -26,6 +27,7 @@ import {
 } from './tempoTracker';
 import {
   STAGE_DUST_CAPACITY,
+  STAGE_DUST_VISIBILITY,
   STAGE_LIGHT_COUNT,
   STAGE_LIGHT_STRIDE,
   MOONLIGHT_COLORS,
@@ -34,6 +36,13 @@ import {
   sampleMoonlightIntensity,
   writeStageLightRig
 } from './stageDust';
+import {
+  STAGE_RIBBON_COUNT,
+  STAGE_RIBBON_SEGMENTS,
+  createStageRibbonSeed,
+  sampleStageRibbonResponse,
+  type StageRibbonResponse
+} from './stageRibbons';
 import {
   GRID_BASE_HEIGHT,
   GRID_COLUMN_WIDTH_SCALE,
@@ -89,6 +98,10 @@ type GradientTerrainUniforms = {
   flowSpeed: { value: number };
   interiorLight: { value: number };
   coreColor: { value: THREE.Color };
+  ribbonTargets: { value: THREE.Vector2[] };
+  ribbonColors: { value: THREE.Color[] };
+  ribbonStrengths: { value: Float32Array };
+  ribbonPoolWidth: { value: number };
 };
 
 type InnerTerrainUniforms = {
@@ -188,6 +201,15 @@ export function getNightStageRenderConfig() {
     moonlights: MOONLIGHT_COUNT,
     visibleLightCones: 0
   };
+}
+
+export function getStageRibbonRenderConfig() {
+  return {
+    ribbons: STAGE_RIBBON_COUNT,
+    ribbonDrawCalls: 1,
+    solidCones: 0,
+    dustRole: 'ambient'
+  } as const;
 }
 
 export function getPixelRatioCap(density: GridDensity, devicePixelRatio: number): number {
@@ -325,8 +347,18 @@ export class ParticleDirector {
   private readonly sparks: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>;
   private readonly fireworkParticles: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>;
   private readonly stageDust: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  private readonly stageRibbons: THREE.InstancedMesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private readonly nightSky: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private readonly stageLightRig = new Float32Array(STAGE_LIGHT_COUNT * STAGE_LIGHT_STRIDE);
+  private readonly ribbonResponse: StageRibbonResponse = {
+    width: 0.72,
+    speed: 0.08,
+    bend: 0.08,
+    shimmer: 0.08,
+    opacity: 0.12
+  };
+  private readonly ribbonAxis = new THREE.Vector3(0, 1, 0);
+  private readonly ribbonDirection = new THREE.Vector3();
   private readonly trebleHalos: THREE.InstancedMesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
   private readonly pulseTopGlows: THREE.InstancedMesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>;
   private readonly sparkPositions = new Float32Array(MAX_SPARKS * 3);
@@ -504,6 +536,7 @@ export class ParticleDirector {
     this.sparks = this.createSparks();
     this.fireworkParticles = this.createFireworkParticles();
     this.stageDust = this.createStageDust();
+    this.stageRibbons = this.createStageRibbons();
     this.nightSky = this.createNightSky();
     this.trebleHalos = this.createTrebleHalos();
     this.pulseTopGlows = this.createPulseTopGlows();
@@ -518,7 +551,7 @@ export class ParticleDirector {
       ...this.bassImpactBeams,
       ...this.bassImpactLights
     );
-    this.scene.add(this.nightSky, this.stageDust);
+    this.scene.add(this.nightSky, this.stageRibbons, this.stageDust);
     this.rebuildTerrain(this.effectiveDensity);
     this.applyTheme(this.currentTheme);
 
@@ -746,6 +779,8 @@ export class ParticleDirector {
     this.fireworkParticles.material.dispose();
     this.stageDust.geometry.dispose();
     this.stageDust.material.dispose();
+    this.stageRibbons.geometry.dispose();
+    this.stageRibbons.material.dispose();
     this.nightSky.geometry.dispose();
     this.nightSky.material.dispose();
     this.trebleHalos.geometry.dispose();
@@ -935,6 +970,94 @@ export class ParticleDirector {
     return stars;
   }
 
+  private createStageRibbons(): THREE.InstancedMesh<THREE.BufferGeometry, THREE.ShaderMaterial> {
+    const layers = Array.from({ length: 3 }, (_, layer) => {
+      const plane = new THREE.PlaneGeometry(1, 1, 1, STAGE_RIBBON_SEGMENTS);
+      plane.translate(0, 0.5, 0);
+      plane.rotateY(layer * Math.PI / 3);
+      return plane;
+    });
+    const geometry = mergeGeometries(layers, false);
+    for (const layer of layers) {
+      layer.dispose();
+    }
+    if (!geometry) {
+      throw new Error('Unable to create stage ribbon geometry');
+    }
+    const seeds = new Float32Array(STAGE_RIBBON_COUNT * 3);
+    for (let index = 0; index < STAGE_RIBBON_COUNT; index += 1) {
+      const seed = createStageRibbonSeed(index);
+      const offset = index * 3;
+      seeds[offset] = seed.phase;
+      seeds[offset + 1] = seed.bend;
+      seeds[offset + 2] = seed.width;
+    }
+    geometry.setAttribute('ribbonSeed', new THREE.InstancedBufferAttribute(seeds, 3));
+    const material = new THREE.ShaderMaterial({
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      transparent: true,
+      vertexColors: true,
+      uniforms: {
+        time: { value: 0 },
+        speed: { value: 0.08 },
+        bend: { value: 0.08 },
+        shimmer: { value: 0.08 },
+        opacity: { value: 0.12 }
+      },
+      vertexShader: `
+        attribute vec3 ribbonSeed;
+        uniform float time;
+        uniform float speed;
+        uniform float bend;
+        varying vec2 vRibbonUv;
+        varying vec3 vRibbonColor;
+        varying float vRibbonFade;
+        void main() {
+          vRibbonUv = uv;
+          #ifdef USE_INSTANCING_COLOR
+            vRibbonColor = instanceColor;
+          #else
+            vRibbonColor = vec3(0.45, 0.75, 1.0);
+          #endif
+          float progress = uv.y;
+          vec3 transformed = position;
+          transformed.x *= 0.72 + ribbonSeed.z * 0.34;
+          float envelope = sin(progress * 3.14159265);
+          float phase = time * speed + ribbonSeed.x + progress * 4.4;
+          transformed.x += sin(phase) * bend * ribbonSeed.y * envelope;
+          transformed.z += cos(phase * 0.83) * bend * 0.64 * envelope;
+          vRibbonFade = smoothstep(0.0, 0.1, progress) * (1.0 - smoothstep(0.7, 1.0, progress));
+          gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(transformed, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform float time;
+        uniform float speed;
+        uniform float shimmer;
+        uniform float opacity;
+        varying vec2 vRibbonUv;
+        varying vec3 vRibbonColor;
+        varying float vRibbonFade;
+        void main() {
+          float centered = abs(vRibbonUv.x - 0.5) * 2.0;
+          float softEdge = pow(1.0 - smoothstep(0.02, 1.0, centered), 1.55);
+          float flow = 0.5 + 0.5 * sin(vRibbonUv.y * 24.0 - time * (0.8 + speed * 2.2));
+          float weave = 0.72 + flow * shimmer * 0.58;
+          float alpha = opacity * softEdge * vRibbonFade * weave * 0.46;
+          vec3 color = vRibbonColor * (0.7 + flow * shimmer * 0.42);
+          gl_FragColor = vec4(color, alpha);
+        }
+      `
+    });
+    const ribbons = new THREE.InstancedMesh(geometry, material, STAGE_RIBBON_COUNT);
+    ribbons.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    ribbons.frustumCulled = false;
+    ribbons.renderOrder = 1;
+    return ribbons;
+  }
+
   private createStageDust(): THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial> {
     const positions = new Float32Array(STAGE_DUST_CAPACITY * 3);
     const seeds = new Float32Array(STAGE_DUST_CAPACITY * 4);
@@ -980,7 +1103,7 @@ export class ParticleDirector {
           p.x += sin(time * (0.08 + aSeed.w * 0.12) + aSeed.x * 20.0) * 0.75;
           p.y += sin(time * 0.11 + aSeed.y * 18.0) * 0.42;
           vec3 illumination = vec3(0.0);
-          float alpha = 0.045;
+          float alpha = ${(0.045 * STAGE_DUST_VISIBILITY).toFixed(4)};
           for (int i = 0; i < 7; i++) {
             vec3 ray = p - lightOrigins[i];
             float distanceToPoint = length(ray);
@@ -991,12 +1114,12 @@ export class ParticleDirector {
             float shimmer = 0.52 + 0.48 * sin(time * (1.1 + aSeed.z) + aSeed.x * 41.0);
             float glow = beam * falloff * strengths[i] * (0.45 + shimmer * 0.55);
             illumination += lightColors[i] * glow;
-            alpha += glow * 1.08;
+            alpha += glow * ${(1.08 * STAGE_DUST_VISIBILITY).toFixed(3)};
           }
           vColor = illumination + vec3(0.025, 0.05, 0.11);
           vAlpha = clamp(alpha, 0.0, 1.0);
           vec4 mvPosition = modelViewMatrix * vec4(p, 1.0);
-          gl_PointSize = (1.1 + aSeed.w * 2.3) * (160.0 / max(1.0, -mvPosition.z));
+          gl_PointSize = (0.75 + aSeed.w * 1.35) * (160.0 / max(1.0, -mvPosition.z));
           gl_Position = projectionMatrix * mvPosition;
         }
       `,
@@ -1017,6 +1140,13 @@ export class ParticleDirector {
   }
 
   private updateStageDust(elapsed: number, features: AudioFeatures): void {
+    sampleStageRibbonResponse(
+      features.bassEnergy,
+      features.midEnergy,
+      features.trebleEnergy,
+      features.beatPulse,
+      this.ribbonResponse
+    );
     writeStageLightRig(
       elapsed,
       this.tempoState.beatInterval,
@@ -1025,6 +1155,14 @@ export class ParticleDirector {
     );
     const uniforms = this.stageDust.material.uniforms;
     uniforms.time.value = elapsed;
+    const ribbonUniforms = this.stageRibbons.material.uniforms;
+    ribbonUniforms.time.value = elapsed;
+    ribbonUniforms.speed.value = this.ribbonResponse.speed;
+    ribbonUniforms.bend.value = this.ribbonResponse.bend;
+    ribbonUniforms.shimmer.value = this.ribbonResponse.shimmer;
+    ribbonUniforms.opacity.value = this.ribbonResponse.opacity;
+    const terrainUniforms = this.terrain.material.userData.gradientUniforms as GradientTerrainUniforms;
+    terrainUniforms.ribbonPoolWidth.value = 5.8 + this.ribbonResponse.width * 3.4;
     for (let index = 0; index < STAGE_LIGHT_COUNT; index += 1) {
       const offset = index * STAGE_LIGHT_STRIDE;
       uniforms.lightOrigins.value[index].fromArray(this.stageLightRig, offset);
@@ -1032,6 +1170,28 @@ export class ParticleDirector {
       uniforms.lightColors.value[index].fromArray(this.stageLightRig, offset + 6);
       uniforms.coneCos.value[index] = this.stageLightRig[offset + 9];
       uniforms.strengths.value[index] = this.stageLightRig[offset + 10];
+      this.ribbonDirection.fromArray(this.stageLightRig, offset + 3);
+      this.dummy.position.fromArray(this.stageLightRig, offset);
+      this.dummy.quaternion.setFromUnitVectors(this.ribbonAxis, this.ribbonDirection);
+      this.dummy.scale.set(
+        this.ribbonResponse.width * 7.2,
+        62,
+        this.ribbonResponse.width * 7.2
+      );
+      this.dummy.updateMatrix();
+      this.stageRibbons.setMatrixAt(index, this.dummy.matrix);
+      this.color.fromArray(this.stageLightRig, offset + 6);
+      this.stageRibbons.setColorAt(index, this.color);
+      terrainUniforms.ribbonTargets.value[index].set(
+        this.stageLightRig[offset] + this.stageLightRig[offset + 3] * 62,
+        this.stageLightRig[offset + 2] + this.stageLightRig[offset + 5] * 62
+      );
+      terrainUniforms.ribbonColors.value[index].fromArray(this.stageLightRig, offset + 6);
+      terrainUniforms.ribbonStrengths.value[index] = clampFinite(
+        this.stageLightRig[offset + 10] * (0.42 + this.ribbonResponse.opacity),
+        0,
+        1.2
+      );
       if (index < MOONLIGHT_COUNT) {
         const light = this.moonlights[index];
         const target = this.moonlightTargets[index];
@@ -1048,6 +1208,10 @@ export class ParticleDirector {
           this.stageLightRig[offset + 2] + this.stageLightRig[offset + 5] * 62
         );
       }
+    }
+    this.stageRibbons.instanceMatrix.needsUpdate = true;
+    if (this.stageRibbons.instanceColor) {
+      this.stageRibbons.instanceColor.needsUpdate = true;
     }
   }
 
@@ -1749,7 +1913,15 @@ function createGradientTerrainMaterial(theme: ReactorTheme): THREE.MeshStandardM
     iridescenceStrength: { value: GLASS_APPEARANCE.iridescenceStrength },
     flowSpeed: { value: GLASS_APPEARANCE.flowSpeed },
     interiorLight: { value: VISUAL_RESPONSE.interiorBase },
-    coreColor: { value: new THREE.Color(palette.core) }
+    coreColor: { value: new THREE.Color(palette.core) },
+    ribbonTargets: {
+      value: Array.from({ length: STAGE_RIBBON_COUNT }, () => new THREE.Vector2())
+    },
+    ribbonColors: {
+      value: Array.from({ length: STAGE_RIBBON_COUNT }, () => new THREE.Color())
+    },
+    ribbonStrengths: { value: new Float32Array(STAGE_RIBBON_COUNT) },
+    ribbonPoolWidth: { value: 8 }
   };
   const material = new THREE.MeshStandardMaterial({
     color: 0xffffff,
@@ -1777,7 +1949,7 @@ function createGradientTerrainMaterial(theme: ReactorTheme): THREE.MeshStandardM
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nuniform float time;\nuniform float tempo;\nuniform vec3 bottomColor;\nuniform vec3 topColor;\nuniform vec3 accentColor;\nuniform float fresnelStrength;\nuniform float iridescenceStrength;\nuniform float flowSpeed;\nuniform float interiorLight;\nuniform vec3 coreColor;\nvarying float vColumnY;\nvarying vec2 vGridPosition;\nvarying float vImpactGlow;\nvarying float vPulseGlow;\nvarying float vPulseHue;'
+        '#include <common>\nuniform float time;\nuniform float tempo;\nuniform vec3 bottomColor;\nuniform vec3 topColor;\nuniform vec3 accentColor;\nuniform float fresnelStrength;\nuniform float iridescenceStrength;\nuniform float flowSpeed;\nuniform float interiorLight;\nuniform vec3 coreColor;\nuniform vec2 ribbonTargets[7];\nuniform vec3 ribbonColors[7];\nuniform float ribbonStrengths[7];\nuniform float ribbonPoolWidth;\nvarying float vColumnY;\nvarying vec2 vGridPosition;\nvarying float vImpactGlow;\nvarying float vPulseGlow;\nvarying float vPulseHue;'
       )
       .replace(
         'vec4 diffuseColor = vec4( diffuse, opacity );',
@@ -1794,12 +1966,22 @@ function createGradientTerrainMaterial(theme: ReactorTheme): THREE.MeshStandardM
             : (vPulseHue < 1.5 ? vec3(0.28, 0.49, 1.0)
             : (vPulseHue < 2.5 ? vec3(0.62, 0.30, 1.0) : vec3(0.33, 0.43, 1.0)));
           vec3 pulseColor = mix(pulseStart, pulseEnd, smoothstep(0.05, 0.95, verticalMix));
+          vec3 ribbonPool = vec3(0.0);
+          float ribbonPoolEnergy = 0.0;
+          for (int ribbonIndex = 0; ribbonIndex < 7; ribbonIndex++) {
+            vec2 ribbonDelta = vGridPosition - ribbonTargets[ribbonIndex];
+            float ribbonDistance = length(vec2(ribbonDelta.x * 0.7, ribbonDelta.y * 1.28));
+            float pool = (1.0 - smoothstep(0.0, ribbonPoolWidth, ribbonDistance)) * ribbonStrengths[ribbonIndex];
+            ribbonPool += ribbonColors[ribbonIndex] * pool;
+            ribbonPoolEnergy += pool;
+          }
           float interiorTransmission = interiorLight * (1.0 - smoothstep(0.08, 1.0, vColumnY));
          columnGradient *= 0.68;
          columnGradient = mix(columnGradient, coreColor, interiorTransmission * 0.58);
          columnGradient = mix(columnGradient, accentColor, fieldWave * (0.10 + verticalMix * 0.14));
           columnGradient = mix(columnGradient, rainbow, iridescenceStrength * (0.26 + fresnel * 0.38));
           columnGradient = mix(columnGradient, pulseColor, vPulseGlow * (0.26 + verticalMix * 0.28));
+          columnGradient += ribbonPool * min(0.34, ribbonPoolEnergy * 0.08);
           columnGradient += vec3(0.72, 0.86, 1.0) * fresnel * fresnelStrength;
           columnGradient += vec3(0.8, 0.9, 1.0) * smoothstep(0.82, 1.0, verticalMix) * ${GLASS_APPEARANCE.topGlow.toFixed(2)};
           float frostedNoise = 0.5 + 0.5 * sin(vGridPosition.x * 0.41 + vGridPosition.y * 0.37 + vColumnY * 7.0);
@@ -1812,6 +1994,7 @@ function createGradientTerrainMaterial(theme: ReactorTheme): THREE.MeshStandardM
         `vec3 totalEmissiveRadiance = emissive
           + coreColor * interiorTransmission * 0.55
           + pulseColor * vPulseGlow * (0.24 + verticalMix * 0.44)
+          + ribbonPool * min(0.14, ribbonPoolEnergy * 0.035)
           + mix(topColor, accentColor, fieldWave) * vImpactGlow * ${VISUAL_RESPONSE.impactEmissive.toFixed(2)};`
       );
   };

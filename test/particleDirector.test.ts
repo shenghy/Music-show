@@ -13,6 +13,7 @@ import {
   getTrebleHaloCapacity,
   getStageDustCapacity,
   getStageLightCount,
+  getStageRibbonRenderConfig,
   getVisibleStageLightMeshCount,
   getTopLightConfig,
   getUniformGridBaseHeight,
@@ -91,6 +92,15 @@ describe('planet horizon camera rig', () => {
       starDrawCalls: 1,
       moonlights: 5,
       visibleLightCones: 0
+    });
+  });
+
+  it('renders seven flowing light ribbons without solid cones', () => {
+    expect(getStageRibbonRenderConfig()).toEqual({
+      ribbons: 7,
+      ribbonDrawCalls: 1,
+      solidCones: 0,
+      dustRole: 'ambient'
     });
   });
 

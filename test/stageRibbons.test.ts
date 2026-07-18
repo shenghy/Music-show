@@ -33,4 +33,9 @@ describe('stage ribbons', () => {
     expect(sampleStageRibbonResponse(NaN, Infinity, -Infinity, NaN).opacity)
       .toBeGreaterThanOrEqual(0.12);
   });
+
+  it('reuses a supplied response target', () => {
+    const target = { width: 0, speed: 0, bend: 0, shimmer: 0, opacity: 0 };
+    expect(sampleStageRibbonResponse(0.4, 0.5, 0.6, 0.7, target)).toBe(target);
+  });
 });
