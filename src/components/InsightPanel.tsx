@@ -134,6 +134,16 @@ export function InsightPanel({
           value={settings.impactColorEnd}
           onChange={(impactColorEnd) => onSettingsChange({ impactColorEnd })}
         />
+        <ColorControl
+          label="律动发光起始色"
+          value={settings.pulseColorStart}
+          onChange={(pulseColorStart) => onSettingsChange({ pulseColorStart })}
+        />
+        <ColorControl
+          label="律动发光结束色"
+          value={settings.pulseColorEnd}
+          onChange={(pulseColorEnd) => onSettingsChange({ pulseColorEnd })}
+        />
 
         <div className="palette-grid" aria-label="反应堆色彩主题">
           {reactorThemes.map((theme) => (

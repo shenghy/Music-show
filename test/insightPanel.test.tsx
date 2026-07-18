@@ -49,4 +49,26 @@ describe('sound terrain console', () => {
     expect(html).toContain('aria-label="扩散边缘颜色"');
     expect(html).toContain('value="#abcdef"');
   });
+
+  it('renders persistent ordinary pulse gradient color controls', () => {
+    const html = renderToStaticMarkup(
+      <InsightPanel
+        insight={{
+          title: '', artist: '', lyrics: '', summary: '', theme: 'abstract', confidence: 0, source: 'fallback'
+        }}
+        settings={{
+          ...defaultSettings,
+          pulseColorStart: '#1020a0',
+          pulseColorEnd: '#a020f0'
+        }}
+        onSettingsChange={() => undefined}
+        onResetSettings={() => undefined}
+      />
+    );
+
+    expect(html).toContain('aria-label="律动发光起始色"');
+    expect(html).toContain('value="#1020a0"');
+    expect(html).toContain('aria-label="律动发光结束色"');
+    expect(html).toContain('value="#a020f0"');
+  });
 });
