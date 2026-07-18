@@ -10,6 +10,7 @@ import {
 } from './fireworkParticles';
 import {
   createBassImpactProfile,
+  mixImpactMusicStrength,
   sampleBassGridWave,
   sampleBassImpactEnvelope,
   selectBassImpactIndex,
@@ -33,7 +34,8 @@ import {
 import {
   GRID_BASE_HEIGHT,
   GRID_COLUMN_WIDTH_SCALE,
-  GRID_MAX_HEIGHT
+  GRID_MAX_HEIGHT,
+  GLASS_APPEARANCE
 } from './gridAppearance';
 import { dampTerrainValue, type TerrainSample } from './reactorTerrain';
 import { mixThemeGradient, REACTOR_THEMES, resolveReactorTheme } from './reactorThemes';
@@ -41,6 +43,7 @@ import {
   createGridMotionSeed,
   sampleBassDrumhead,
   sampleLocalGridPulse,
+  writeLocalPulseNeighborhood,
   type GridMotionSeed
 } from './musicGridMotion';
 import {
@@ -72,6 +75,9 @@ type GradientTerrainUniforms = {
   bottomColor: { value: THREE.Color };
   topColor: { value: THREE.Color };
   accentColor: { value: THREE.Color };
+  fresnelStrength: { value: number };
+  iridescenceStrength: { value: number };
+  flowSpeed: { value: number };
 };
 
 const GRID_SIZES: Record<GridDensity, number> = {
@@ -131,6 +137,17 @@ export function getStageLightCount(): number { return STAGE_LIGHT_COUNT; }
 export function getVisibleStageLightMeshCount(): number { return 0; }
 export function getGridColumnProportions() {
   return { widthScale: GRID_COLUMN_WIDTH_SCALE, baseHeight: GRID_BASE_HEIGHT, maxHeight: GRID_MAX_HEIGHT };
+}
+
+export function getGlassGridRenderConfig() {
+  return {
+    terrainMeshes: 1,
+    dynamicGlowAttributes: 1,
+    impactRingMeshes: 0,
+    stageLights: STAGE_LIGHT_COUNT,
+    widthScale: GRID_COLUMN_WIDTH_SCALE,
+    ...GLASS_APPEARANCE
+  };
 }
 
 export function getPixelRatioCap(density: GridDensity, devicePixelRatio: number): number {
@@ -226,6 +243,8 @@ export class ParticleDirector {
   private localMotionWeights = new Float32Array();
   private localMotionPhases = new Float32Array();
   private localMotionBandMixes = new Float32Array();
+  private localPulseSource = new Float32Array();
+  private localPulseNeighborhood = new Float32Array();
   private readonly localMotionSeed: GridMotionSeed = { weight: 0, phase: 0, bandMix: 0 };
   private gridSize = 0;
   private effectiveDensity: GridDensity;
@@ -323,6 +342,7 @@ export class ParticleDirector {
   private readonly bassImpactRadiusScales = new Float32Array(MAX_BASS_IMPACTS);
   private readonly bassImpactBandScales = new Float32Array(MAX_BASS_IMPACTS);
   private readonly bassImpactSecondaryDelays = new Float32Array(MAX_BASS_IMPACTS);
+  private readonly bassImpactTriggerBass = new Float32Array(MAX_BASS_IMPACTS);
   private readonly bassImpactProfile: BassImpactProfile = {
     duration: 0.9, radiusScale: 0.3, bandScale: 1, secondaryDelay: 0.09
   };
@@ -333,9 +353,10 @@ export class ParticleDirector {
   private bassImpactLift = new Float32Array();
   private bassImpactPrimary = new Float32Array();
   private bassImpactSecondary = new Float32Array();
+  private impactGlow = new Float32Array();
   private bassImpactPrimaryColors = new Uint32Array();
   private bassImpactSecondaryColors = new Uint32Array();
-  private readonly bassGridWaveSample: BassGridWaveSample = { lift: 0, primary: 0, secondary: 0 };
+  private readonly bassGridWaveSample: BassGridWaveSample = { lift: 0, primary: 0, secondary: 0, glow: 0 };
   private readonly bassBeamAxis = new THREE.Vector3(0, 1, 0);
   private readonly bassImpactNormal = new THREE.Vector3();
   private readonly bassImpactColor = new THREE.Color();
@@ -489,24 +510,33 @@ export class ParticleDirector {
     const bassImpactFlash = this.updateBassImpacts(features, elapsedTime);
     const bassStrength = clampFinite(features.bassEnergy * sensitivity, 0, 1);
     for (let index = 0; index < this.frames.length; index += 1) {
+      this.localMotionSeed.weight = this.localMotionWeights[index];
+      this.localMotionSeed.phase = this.localMotionPhases[index];
+      this.localMotionSeed.bandMix = this.localMotionBandMixes[index];
+      this.localPulseSource[index] = sampleLocalGridPulse(
+        this.localMotionSeed,
+        features.midEnergy * sensitivity,
+        features.trebleEnergy * sensitivity,
+        elapsedTime * this.settings.motionSpeed
+      );
+    }
+    writeLocalPulseNeighborhood(
+      this.localPulseSource,
+      this.gridSize,
+      elapsedTime * this.settings.motionSpeed,
+      this.localPulseNeighborhood
+    );
+    let maxImpactGlow = 0;
+    for (let index = 0; index < this.frames.length; index += 1) {
       const frame = this.frames[index];
       this.sampleInput.u = frame.u;
       this.sampleInput.v = frame.v;
       this.sampleInput.normal = frame.normal;
       this.sampleInput.precomputedHotspotDistance = frame.hotspotDistance;
       mapSphericalTerrainSample(this.sampleInput, this.sample);
-      this.localMotionSeed.weight = this.localMotionWeights[index];
-      this.localMotionSeed.phase = this.localMotionPhases[index];
-      this.localMotionSeed.bandMix = this.localMotionBandMixes[index];
-      const localPulse = sampleLocalGridPulse(
-        this.localMotionSeed,
-        features.midEnergy * sensitivity,
-        features.trebleEnergy * sensitivity,
-        elapsedTime * this.settings.motionSpeed
-      );
       const targetHeight = Math.min(GRID_MAX_HEIGHT, getUniformGridBaseHeight(elapsedTime)
         + this.drumheadWeights[index] * bassStrength * 3.2 * this.settings.terrainHeight
-        + localPulse * 2.2 * this.settings.terrainHeight
+        + this.localPulseNeighborhood[index] * 2.2 * this.settings.terrainHeight
         + this.treblePeakLift[index]
         + this.bassImpactLift[index] * 5.8 * this.settings.terrainHeight);
       const height = dampTerrainValue(this.heights[index] ?? 0.24, targetHeight, delta);
@@ -547,6 +577,7 @@ export class ParticleDirector {
         this.color.lerp(this.bassImpactColor, Math.min(0.9, secondaryImpact));
       }
       const impactAmount = Math.max(primaryImpact, secondaryImpact);
+      maxImpactGlow = Math.max(maxImpactGlow, this.impactGlow[index]);
       if (impactAmount > 0) {
         this.color.multiplyScalar(1 + impactAmount * 0.48);
       }
@@ -557,10 +588,11 @@ export class ParticleDirector {
     if (this.terrain.instanceColor) {
       this.terrain.instanceColor.needsUpdate = true;
     }
+    (this.terrain.geometry.getAttribute('impactGlow') as THREE.InstancedBufferAttribute).needsUpdate = true;
     this.updateTrebleHalos(elapsedTime);
     this.updateSparks(features, delta, elapsedTime);
     this.updateFireworkParticles(delta);
-    this.updateStageDust(elapsedTime);
+    this.updateStageDust(elapsedTime, features);
     const gradientUniforms = this.terrain.material.userData.gradientUniforms as GradientTerrainUniforms;
     gradientUniforms.time.value = elapsedTime;
     gradientUniforms.tempo.value = 0.25 + features.beatPulse * 0.75;
@@ -574,10 +606,17 @@ export class ParticleDirector {
     this.camera.lookAt(0, rig.lookAtY, 0);
     this.coreLight.intensity = 9 + features.bassEnergy * 24 + features.beatPulse * 11;
     this.coreLight.position.y = 18 + features.bassEnergy * 13;
+    this.rimLight.intensity = 2.4 + features.midEnergy * 4.2 + features.beatPulse * 1.8;
+    this.rimLight.position.x = Math.sin(elapsedTime * (0.16 + features.beatPulse * 0.24)) * 38;
+    this.topLight.intensity = 3.4 + features.volume * 5.2 + features.trebleEnergy * 2.4;
+    this.topLight.position.x = Math.cos(elapsedTime * 0.2) * 24;
     this.atmosphere.material.uniforms.intensity.value = 0.42 + features.trebleEnergy * 0.18;
     this.bloomPass.strength = Math.min(
       1.7,
-      REACTOR_THEMES[this.currentTheme].bloom + features.trebleEnergy * 0.3 + bassImpactFlash * 0.48
+      REACTOR_THEMES[this.currentTheme].bloom
+        + features.trebleEnergy * 0.3
+        + bassImpactFlash * 0.48
+        + maxImpactGlow * 0.62
     );
     this.composer.render();
     this.updateAdaptiveQuality(performance.now() - frameStart);
@@ -634,6 +673,7 @@ export class ParticleDirector {
     this.bassImpactLift = new Float32Array(count);
     this.bassImpactPrimary = new Float32Array(count);
     this.bassImpactSecondary = new Float32Array(count);
+    this.impactGlow = new Float32Array(count);
     this.bassImpactPrimaryColors = new Uint32Array(count);
     this.bassImpactSecondaryColors = new Uint32Array(count);
     this.cellWidthsX = new Float32Array(count);
@@ -643,8 +683,14 @@ export class ParticleDirector {
     this.localMotionWeights = new Float32Array(count);
     this.localMotionPhases = new Float32Array(count);
     this.localMotionBandMixes = new Float32Array(count);
+    this.localPulseSource = new Float32Array(count);
+    this.localPulseNeighborhood = new Float32Array(count);
     const geometry = new THREE.BoxGeometry(1, 1, 1);
     geometry.translate(0, 0.5, 0);
+    geometry.setAttribute(
+      'impactGlow',
+      new THREE.InstancedBufferAttribute(this.impactGlow, 1).setUsage(THREE.DynamicDrawUsage)
+    );
     const material = createGradientTerrainMaterial(this.currentTheme);
     this.terrain = new THREE.InstancedMesh(geometry, material, count);
     this.terrain.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -733,18 +779,18 @@ export class ParticleDirector {
           p.x += sin(time * (0.08 + aSeed.w * 0.12) + aSeed.x * 20.0) * 0.75;
           p.y += sin(time * 0.11 + aSeed.y * 18.0) * 0.42;
           vec3 illumination = vec3(0.0);
-          float alpha = 0.025;
+          float alpha = 0.045;
           for (int i = 0; i < 7; i++) {
             vec3 ray = p - lightOrigins[i];
             float distanceToPoint = length(ray);
             vec3 rayDir = ray / max(distanceToPoint, 0.001);
             float facing = dot(rayDir, lightDirections[i]);
             float beam = smoothstep(coneCos[i], min(0.999, coneCos[i] + 0.035), facing);
-            float falloff = 1.0 - smoothstep(10.0, 72.0, distanceToPoint);
+            float falloff = 1.0 - smoothstep(8.0, 82.0, distanceToPoint);
             float shimmer = 0.52 + 0.48 * sin(time * (1.1 + aSeed.z) + aSeed.x * 41.0);
             float glow = beam * falloff * strengths[i] * (0.45 + shimmer * 0.55);
             illumination += lightColors[i] * glow;
-            alpha += glow * 0.82;
+            alpha += glow * 1.08;
           }
           vColor = illumination + vec3(0.025, 0.05, 0.11);
           vAlpha = clamp(alpha, 0.0, 1.0);
@@ -769,8 +815,13 @@ export class ParticleDirector {
     return points;
   }
 
-  private updateStageDust(elapsed: number): void {
-    writeStageLightRig(elapsed, this.tempoState.beatInterval, this.stageLightRig);
+  private updateStageDust(elapsed: number, features: AudioFeatures): void {
+    writeStageLightRig(
+      elapsed,
+      this.tempoState.beatInterval,
+      { volume: features.volume, mid: features.midEnergy, treble: features.trebleEnergy },
+      this.stageLightRig
+    );
     const uniforms = this.stageDust.material.uniforms;
     uniforms.time.value = elapsed;
     for (let index = 0; index < STAGE_LIGHT_COUNT; index += 1) {
@@ -805,6 +856,7 @@ export class ParticleDirector {
     this.bassImpactLift.fill(0);
     this.bassImpactPrimary.fill(0);
     this.bassImpactSecondary.fill(0);
+    this.impactGlow.fill(0);
     this.bassImpactPrimaryColors.fill(0);
     this.bassImpactSecondaryColors.fill(0);
     let maxFlash = 0;
@@ -837,6 +889,11 @@ export class ParticleDirector {
       }
 
       const height = this.heights[center] ?? 0.2;
+      const musicStrength = mixImpactMusicStrength(
+        this.bassImpactTriggerBass[slot],
+        features.bassEnergy,
+        features.beatPulse
+      );
       const surfaceDistance = SURFACE_OFFSET + height + 0.1;
       if (this.bassImpactEnvelope.flash > 0.06 && this.bassImpactFireworkEmitted[slot] === 0) {
         this.emitImpactFireworks(
@@ -874,10 +931,10 @@ export class ParticleDirector {
         frame.position[2] + frame.normal[2] * (surfaceDistance + 0.8)
       );
       light.intensity = this.bassImpactEnvelope.flash * 34
-        + this.bassImpactEnvelope.surfaceWave * 4.5;
+        + this.bassImpactEnvelope.surfaceWave * (4.5 + musicStrength * 7.5);
       light.visible = light.intensity > 0.02;
       maxFlash = Math.max(maxFlash, this.bassImpactEnvelope.flash);
-      this.writeBassSurfaceWave(slot);
+      this.writeBassSurfaceWave(slot, musicStrength);
     }
 
     const decision = advanceTempoTracker(
@@ -911,6 +968,7 @@ export class ParticleDirector {
         this.bassImpactRadiusScales[slot] = profile.radiusScale;
         this.bassImpactBandScales[slot] = profile.bandScale;
         this.bassImpactSecondaryDelays[slot] = profile.secondaryDelay;
+        this.bassImpactTriggerBass[slot] = clampFinite(features.bassEnergy, 0, 1);
         const beamMaterial = this.bassImpactBeams[slot].material;
         beamMaterial.uniforms.startColor.value.setHex(palette.start);
         beamMaterial.uniforms.endColor.value.setHex(palette.end);
@@ -920,7 +978,7 @@ export class ParticleDirector {
     return maxFlash;
   }
 
-  private writeBassSurfaceWave(slot: number): void {
+  private writeBassSurfaceWave(slot: number, musicStrength: number): void {
     if (this.bassImpactEnvelope.surfaceWave <= 0 || this.gridSize <= 0) {
       return;
     }
@@ -947,11 +1005,14 @@ export class ParticleDirector {
           distance,
           this.gridSize,
           this.bassImpactEnvelope.ringProgress,
-          this.bassImpactEnvelope.surfaceWave,
+          this.bassImpactEnvelope.surfaceWave * musicStrength,
           this.bassImpactProfile,
           this.bassGridWaveSample
         );
         const index = row * this.gridSize + column;
+        if (this.bassGridWaveSample.glow > this.impactGlow[index]) {
+          this.impactGlow[index] = this.bassGridWaveSample.glow;
+        }
         if (this.bassGridWaveSample.lift > this.bassImpactLift[index]) {
           this.bassImpactLift[index] = this.bassGridWaveSample.lift;
         }
@@ -977,6 +1038,7 @@ export class ParticleDirector {
     this.bassImpactStartColors.fill(0);
     this.bassImpactEndColors.fill(0);
     this.bassImpactFireworkEmitted.fill(0);
+    this.bassImpactTriggerBass.fill(0);
     this.bassImpactLift.fill(0);
     this.bassImpactPrimary.fill(0);
     this.bassImpactSecondary.fill(0);
@@ -994,6 +1056,7 @@ export class ParticleDirector {
     this.bassImpactCenters[slot] = -1;
     this.bassImpactStartTimes[slot] = -1;
     this.bassImpactFireworkEmitted[slot] = 0;
+    this.bassImpactTriggerBass[slot] = 0;
     this.bassImpactBeams[slot].visible = false;
     this.bassImpactLights[slot].visible = false;
     this.bassImpactLights[slot].intensity = 0;
@@ -1442,14 +1505,20 @@ function createGradientTerrainMaterial(theme: ReactorTheme): THREE.MeshStandardM
     tempo: { value: 0.3 },
     bottomColor: { value: new THREE.Color(palette.gradient[0]) },
     topColor: { value: new THREE.Color(palette.gradient[2]) },
-    accentColor: { value: new THREE.Color(palette.gradient[3]) }
+    accentColor: { value: new THREE.Color(palette.gradient[3]) },
+    fresnelStrength: { value: GLASS_APPEARANCE.fresnelStrength },
+    iridescenceStrength: { value: GLASS_APPEARANCE.iridescenceStrength },
+    flowSpeed: { value: GLASS_APPEARANCE.flowSpeed }
   };
   const material = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     emissive: palette.base,
     emissiveIntensity: 0.92,
     metalness: 0.5,
-    roughness: 0.24
+    opacity: GLASS_APPEARANCE.opacity,
+    roughness: 0.2,
+    transparent: true,
+    depthWrite: true
   });
   material.userData.gradientUniforms = uniforms;
   material.onBeforeCompile = (shader) => {
@@ -1457,27 +1526,37 @@ function createGradientTerrainMaterial(theme: ReactorTheme): THREE.MeshStandardM
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
-        '#include <common>\nvarying float vColumnY;\nvarying vec2 vGridPosition;'
+        '#include <common>\nattribute float impactGlow;\nvarying float vColumnY;\nvarying vec2 vGridPosition;\nvarying float vImpactGlow;'
       )
       .replace(
         '#include <begin_vertex>',
-        '#include <begin_vertex>\nvColumnY = position.y;\nvGridPosition = vec2(instanceMatrix[3].x, instanceMatrix[3].z);'
+        '#include <begin_vertex>\nvColumnY = position.y;\nvGridPosition = vec2(instanceMatrix[3].x, instanceMatrix[3].z);\nvImpactGlow = impactGlow;'
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nuniform float time;\nuniform float tempo;\nuniform vec3 bottomColor;\nuniform vec3 topColor;\nuniform vec3 accentColor;\nvarying float vColumnY;\nvarying vec2 vGridPosition;'
+        '#include <common>\nuniform float time;\nuniform float tempo;\nuniform vec3 bottomColor;\nuniform vec3 topColor;\nuniform vec3 accentColor;\nuniform float fresnelStrength;\nuniform float iridescenceStrength;\nuniform float flowSpeed;\nvarying float vColumnY;\nvarying vec2 vGridPosition;\nvarying float vImpactGlow;'
       )
       .replace(
         'vec4 diffuseColor = vec4( diffuse, opacity );',
         `float verticalMix = smoothstep(0.02, 0.98, vColumnY);
          float fieldWave = 0.5 + 0.5 * sin(vGridPosition.x * 0.075 + vGridPosition.y * 0.045 - time * (0.22 + tempo));
          vec3 columnGradient = mix(bottomColor, topColor, verticalMix);
-         columnGradient = mix(columnGradient, accentColor, fieldWave * (0.12 + verticalMix * 0.16));
+         float fresnel = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 2.2);
+         float rainbowPhase = vGridPosition.x * 0.08 + vGridPosition.y * 0.05 - time * flowSpeed;
+         vec3 rainbow = 0.5 + 0.5 * cos(rainbowPhase + vec3(0.0, 2.094, 4.188));
+         columnGradient = mix(columnGradient, accentColor, fieldWave * (0.14 + verticalMix * 0.18));
+         columnGradient = mix(columnGradient, rainbow, iridescenceStrength * (0.18 + fresnel * 0.34));
+         columnGradient += vec3(0.72, 0.86, 1.0) * fresnel * fresnelStrength;
+         columnGradient += vec3(0.8, 0.9, 1.0) * smoothstep(0.82, 1.0, verticalMix) * ${GLASS_APPEARANCE.topGlow.toFixed(2)};
          vec4 diffuseColor = vec4(diffuse * columnGradient, opacity);`
+      )
+      .replace(
+        'vec3 totalEmissiveRadiance = emissive;',
+        'vec3 totalEmissiveRadiance = emissive + mix(topColor, accentColor, fieldWave) * vImpactGlow * 2.4;'
       );
   };
-  material.customProgramCacheKey = () => 'music-show-gradient-columns-v1';
+  material.customProgramCacheKey = () => 'music-show-glass-columns-v2';
   return material;
 }
 

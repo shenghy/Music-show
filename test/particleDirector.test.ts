@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   getBassImpactCapacity,
   getFireworkParticleCapacity,
+  getGlassGridRenderConfig,
   getGridSizeForDensity,
   getGridColumnProportions,
   getHorizonCameraRig,
@@ -52,6 +53,16 @@ describe('planet horizon camera rig', () => {
     expect(getStageLightCount()).toBe(7);
     expect(getStageDustCapacity()).toBe(1200);
     expect(getVisibleStageLightMeshCount()).toBe(0);
+  });
+
+  it('renders dense glass and impact glow in one instanced terrain mesh', () => {
+    expect(getGlassGridRenderConfig()).toMatchObject({
+      terrainMeshes: 1,
+      dynamicGlowAttributes: 1,
+      impactRingMeshes: 0,
+      stageLights: 7,
+      widthScale: 0.9
+    });
   });
 
   it('uses taller and thinner bounded columns', () => {
