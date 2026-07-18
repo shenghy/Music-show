@@ -500,6 +500,8 @@ select {
 .palette-violet i { color: #b84cff; background: #b84cff; }
 .palette-abyss i { color: #00b8ff; background: #00b8ff; }
 .palette-magma i { color: #ff3b12; background: #ff3b12; }
+.palette-black i { color: #74808d; background: #252b32; }
+.palette-techGreen i { color: #39ff88; background: #18c96e; }
 .palette-auto i { color: #a7f070; background: conic-gradient(#b84cff, #00b8ff, #ff3b12, #b84cff); }
 
 .palette-option.selected {
