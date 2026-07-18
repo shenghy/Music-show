@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import type { AppSettings, AudioFeatures, GridDensity, ReactorTheme, SongInsight } from '../types';
+import type { AppSettings, AudioFeatures, GridDensity, GridTheme, ReactorTheme, SongInsight } from '../types';
 import {
   createFireworkLaunch,
   sampleFireworkParticle,
@@ -59,7 +59,13 @@ import {
   selectImpactTintColor
 } from './impactTint';
 import { dampTerrainValue, type TerrainSample } from './reactorTerrain';
-import { mixThemeGradient, REACTOR_THEMES, resolveReactorTheme } from './reactorThemes';
+import {
+  GRID_THEMES,
+  mixThemeGradient,
+  REACTOR_THEMES,
+  resolveGridTheme,
+  resolveReactorTheme
+} from './reactorThemes';
 import {
   createGridMotionSeed,
   sampleBassDrumhead,
@@ -209,6 +215,10 @@ export function getGlassGridRenderConfig() {
     retainedImpactTint: false,
     colorBandColumns: [2, 4],
     heightSamplingUnchanged: true,
+    sceneThemeSource: 'semanticOrFullSceneSelection',
+    gridThemeSource: 'manualOrSemanticSelection',
+    gridOnlyThemes: ['black', 'techGreen'],
+    gridOnlyFields: ['base', 'gradient', 'core'],
     perFrameTrailAllocations: 0,
     widthScale: GRID_COLUMN_WIDTH_SCALE,
     ...GLASS_APPEARANCE,
@@ -343,7 +353,8 @@ export class ParticleDirector {
   private gridSize = 0;
   private effectiveDensity: GridDensity;
   private settings: AppSettings;
-  private currentTheme: ReactorTheme;
+  private currentSceneTheme: ReactorTheme;
+  private currentGridTheme: GridTheme;
   private readonly dummy = new THREE.Object3D();
   private readonly normal = new THREE.Vector3();
   private readonly tangent = new THREE.Vector3();
@@ -497,7 +508,8 @@ export class ParticleDirector {
     this.mount = mount;
     this.settings = settings;
     this.effectiveDensity = settings.gridDensity;
-    this.currentTheme = resolveReactorTheme(settings.reactorTheme, settings.defaultTheme);
+    this.currentSceneTheme = resolveReactorTheme(settings.reactorTheme, settings.defaultTheme);
+    this.currentGridTheme = resolveGridTheme(settings.reactorTheme, settings.defaultTheme);
     this.renderer = new THREE.WebGLRenderer({
       alpha: false,
       antialias: false,
@@ -587,7 +599,7 @@ export class ParticleDirector {
     );
     this.scene.add(this.nightSky);
     this.rebuildTerrain(this.effectiveDensity);
-    this.applyTheme(this.currentTheme);
+    this.applyTheme(this.currentSceneTheme, this.currentGridTheme);
 
     this.mount.appendChild(this.renderer.domElement);
     this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -620,10 +632,15 @@ export class ParticleDirector {
     const frameStart = performance.now();
     const delta = Math.min(0.05, Math.max(1 / 240, elapsedTime - this.lastElapsed || 1 / 60));
     this.lastElapsed = elapsedTime;
-    const requestedTheme = resolveReactorTheme(this.settings.reactorTheme, insight.theme);
-    if (requestedTheme !== this.currentTheme) {
-      this.currentTheme = requestedTheme;
-      this.applyTheme(requestedTheme);
+    const requestedSceneTheme = resolveReactorTheme(this.settings.reactorTheme, insight.theme);
+    const requestedGridTheme = resolveGridTheme(this.settings.reactorTheme, insight.theme);
+    if (
+      requestedSceneTheme !== this.currentSceneTheme
+      || requestedGridTheme !== this.currentGridTheme
+    ) {
+      this.currentSceneTheme = requestedSceneTheme;
+      this.currentGridTheme = requestedGridTheme;
+      this.applyTheme(requestedSceneTheme, requestedGridTheme);
     }
 
     const sensitivity = this.settings.sensitivity * this.settings.visualIntensity;
@@ -703,7 +720,7 @@ export class ParticleDirector {
         0,
         1
       );
-      this.color.setHex(mixThemeGradient(this.currentTheme, colorAmount));
+      this.color.setHex(mixThemeGradient(this.currentGridTheme, colorAmount));
       const primaryImpact = this.bassImpactPrimary[index];
       const secondaryImpact = this.bassImpactSecondary[index];
       const impactTint = selectImpactTintColor(
@@ -794,7 +811,7 @@ export class ParticleDirector {
     this.atmosphere.material.uniforms.intensity.value = 0.42 + features.trebleEnergy * 0.18;
     this.bloomPass.strength = Math.min(
       1.7,
-      REACTOR_THEMES[this.currentTheme].bloom
+      REACTOR_THEMES[this.currentSceneTheme].bloom
         + features.trebleEnergy * 0.3
         + maxPulseGlow * PULSE_LIGHT_RESPONSE.bloomContribution
         + bassImpactFlash * 0.48
@@ -894,14 +911,14 @@ export class ParticleDirector {
       'pulseHue',
       new THREE.InstancedBufferAttribute(this.pulseHue, 1)
     );
-    const material = createGradientTerrainMaterial(this.currentTheme);
+    const material = createGradientTerrainMaterial(this.currentGridTheme);
     this.terrain = new THREE.InstancedMesh(geometry, material, count);
     this.terrain.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.terrain.frustumCulled = false;
     this.terrain.renderOrder = 2;
     this.terrainInner = new THREE.InstancedMesh(
       geometry,
-      createInnerTerrainMaterial(this.currentTheme),
+      createInnerTerrainMaterial(this.currentGridTheme),
       count
     );
     this.terrainInner.instanceMatrix = this.terrain.instanceMatrix;
@@ -937,7 +954,7 @@ export class ParticleDirector {
       this.dummy.updateMatrix();
       this.terrain.setMatrixAt(index, this.dummy.matrix);
       this.color.setHex(mixThemeGradient(
-        this.currentTheme,
+        this.currentGridTheme,
         0.24
       ));
       this.terrain.setColorAt(index, this.color);
@@ -1467,7 +1484,7 @@ export class ParticleDirector {
       return;
     }
     let haloCount = 0;
-    const haloHex = REACTOR_THEMES[this.currentTheme].aurora;
+    const haloHex = REACTOR_THEMES[this.currentSceneTheme].aurora;
     for (let slot = 0; slot < MAX_TREBLE_PEAKS; slot += 1) {
       const startTime = this.treblePeakStartTimes[slot];
       if (startTime < 0 || elapsed < startTime) {
@@ -1746,27 +1763,28 @@ export class ParticleDirector {
     return selected;
   }
 
-  private applyTheme(theme: ReactorTheme): void {
-    const palette = REACTOR_THEMES[theme];
-    this.scene.background = new THREE.Color(palette.background);
+  private applyTheme(sceneTheme: ReactorTheme, gridTheme: GridTheme): void {
+    const scenePalette = REACTOR_THEMES[sceneTheme];
+    const gridPalette = GRID_THEMES[gridTheme];
+    this.scene.background = new THREE.Color(scenePalette.background);
     const fog = this.scene.fog as THREE.FogExp2;
-    fog.color.setHex(palette.fog);
-    this.ambientLight.color.setHex(palette.light);
-    this.ambientLight.groundColor.setHex(palette.background);
-    this.coreLight.color.setHex(palette.light);
-    this.rimLight.color.setHex(palette.core);
-    this.planetCore.material.color.setHex(palette.gradient[0]);
-    this.planetCore.material.emissive.setHex(palette.fog);
-    this.atmosphere.material.uniforms.glowColor.value.setHex(palette.atmosphere);
-    this.sparks.material.color.setHex(palette.aurora);
-    this.terrain.material.emissive.setHex(palette.base);
+    fog.color.setHex(scenePalette.fog);
+    this.ambientLight.color.setHex(scenePalette.light);
+    this.ambientLight.groundColor.setHex(scenePalette.background);
+    this.coreLight.color.setHex(scenePalette.light);
+    this.rimLight.color.setHex(scenePalette.core);
+    this.planetCore.material.color.setHex(scenePalette.gradient[0]);
+    this.planetCore.material.emissive.setHex(scenePalette.fog);
+    this.atmosphere.material.uniforms.glowColor.value.setHex(scenePalette.atmosphere);
+    this.sparks.material.color.setHex(scenePalette.aurora);
+    this.terrain.material.emissive.setHex(gridPalette.base);
     const gradientUniforms = this.terrain.material.userData.gradientUniforms as GradientTerrainUniforms;
-    gradientUniforms.bottomColor.value.setHex(palette.gradient[0]);
-    gradientUniforms.topColor.value.setHex(palette.gradient[2]);
-    gradientUniforms.accentColor.value.setHex(palette.gradient[3]);
-    gradientUniforms.coreColor.value.setHex(palette.core);
-    (this.terrainInner.material.uniforms as InnerTerrainUniforms).coreColor.value.setHex(palette.core);
-    this.bloomPass.strength = palette.bloom;
+    gradientUniforms.bottomColor.value.setHex(gridPalette.gradient[0]);
+    gradientUniforms.topColor.value.setHex(gridPalette.gradient[2]);
+    gradientUniforms.accentColor.value.setHex(gridPalette.gradient[3]);
+    gradientUniforms.coreColor.value.setHex(gridPalette.core);
+    (this.terrainInner.material.uniforms as InnerTerrainUniforms).coreColor.value.setHex(gridPalette.core);
+    this.bloomPass.strength = scenePalette.bloom;
   }
 
   private updateAdaptiveQuality(frameMs: number): void {
@@ -1812,8 +1830,8 @@ export class ParticleDirector {
   }
 }
 
-function createGradientTerrainMaterial(theme: ReactorTheme): THREE.MeshStandardMaterial {
-  const palette = REACTOR_THEMES[theme];
+function createGradientTerrainMaterial(theme: GridTheme): THREE.MeshStandardMaterial {
+  const palette = GRID_THEMES[theme];
   const uniforms: GradientTerrainUniforms = {
     time: { value: 0 },
     tempo: { value: 0.3 },
@@ -1901,8 +1919,8 @@ function createGradientTerrainMaterial(theme: ReactorTheme): THREE.MeshStandardM
   return material;
 }
 
-function createInnerTerrainMaterial(theme: ReactorTheme): THREE.ShaderMaterial {
-  const palette = REACTOR_THEMES[theme];
+function createInnerTerrainMaterial(theme: GridTheme): THREE.ShaderMaterial {
+  const palette = GRID_THEMES[theme];
   const uniforms: InnerTerrainUniforms = {
     interiorLight: { value: VISUAL_RESPONSE.interiorBase },
     coreColor: { value: new THREE.Color(palette.core) }

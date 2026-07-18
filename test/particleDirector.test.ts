@@ -97,6 +97,10 @@ describe('planet horizon camera rig', () => {
       retainedImpactTint: false,
       colorBandColumns: [2, 4],
       heightSamplingUnchanged: true,
+      sceneThemeSource: 'semanticOrFullSceneSelection',
+      gridThemeSource: 'manualOrSemanticSelection',
+      gridOnlyThemes: ['black', 'techGreen'],
+      gridOnlyFields: ['base', 'gradient', 'core'],
       perFrameTrailAllocations: 0,
       widthScale: 0.9
     });
