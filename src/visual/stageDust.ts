@@ -1,8 +1,6 @@
 import { mapBeatIntervalToLightSpeed } from './tempoTracker';
 
-export const STAGE_LIGHT_COUNT = 7;
-export const STAGE_DUST_CAPACITY = 1200;
-export const STAGE_DUST_VISIBILITY = 0.15;
+export const STAGE_LIGHT_COUNT = 5;
 export const STAGE_LIGHT_STRIDE = 11;
 export const MOONLIGHT_COUNT = 5;
 export const MOONLIGHT_COLORS = [0x8ecbff, 0x61d8ff, 0x718cff, 0x9a7dff, 0x62bfff] as const;
@@ -23,14 +21,6 @@ const COLORS = [
   [0.41, 0.47, 1],
   [0.54, 0.39, 1]
 ] as const;
-
-export function createStageDustSeed(index: number, target = new Float32Array(4)): Float32Array {
-  const safe = Number.isFinite(index) ? index : 0;
-  for (let channel = 0; channel < 4; channel += 1) {
-    target[channel] = hash(safe * 4 + channel, 31.73);
-  }
-  return target;
-}
 
 export function writeStageLightRig(
   elapsed: number,

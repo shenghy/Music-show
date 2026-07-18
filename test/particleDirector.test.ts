@@ -11,9 +11,7 @@ import {
   getPixelRatioCap,
   getPulseLightRenderConfig,
   getTrebleHaloCapacity,
-  getStageDustCapacity,
   getStageLightCount,
-  getStageRibbonRenderConfig,
   getVisibleStageLightMeshCount,
   getTopLightConfig,
   getUniformGridBaseHeight,
@@ -52,9 +50,8 @@ describe('planet horizon camera rig', () => {
     expect(getBassImpactCapacity()).toBe(6);
   });
 
-  it('uses seven invisible particle-light paths without cone meshes', () => {
-    expect(getStageLightCount()).toBe(7);
-    expect(getStageDustCapacity()).toBe(1200);
+  it('uses five invisible grid lights without cone meshes', () => {
+    expect(getStageLightCount()).toBe(5);
     expect(getVisibleStageLightMeshCount()).toBe(0);
   });
 
@@ -68,9 +65,9 @@ describe('planet horizon camera rig', () => {
       faceOpacity: 0.4,
       edgeOpacity: 0.65,
       impactRingMeshes: 0,
-      stageLights: 7,
       widthScale: 0.9
     });
+    expect(getGlassGridRenderConfig()).not.toHaveProperty('stageLights');
     expect(getGlassGridRenderConfig()).toMatchObject({
       impactEmissive: 1.3,
       impactBloom: 0.28,
@@ -91,16 +88,9 @@ describe('planet horizon camera rig', () => {
       starPoints: 900,
       starDrawCalls: 1,
       moonlights: 5,
-      visibleLightCones: 0
-    });
-  });
-
-  it('renders seven flowing light ribbons without solid cones', () => {
-    expect(getStageRibbonRenderConfig()).toEqual({
-      ribbons: 7,
-      ribbonDrawCalls: 1,
-      solidCones: 0,
-      dustRole: 'ambient'
+      visibleLightCones: 0,
+      visibleSkyRibbons: 0,
+      visibleSkyDustPoints: 0
     });
   });
 

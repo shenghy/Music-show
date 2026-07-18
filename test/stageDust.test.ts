@@ -1,21 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
-  STAGE_DUST_CAPACITY,
-  STAGE_DUST_VISIBILITY,
   STAGE_LIGHT_COUNT,
   STAGE_LIGHT_STRIDE,
   MOONLIGHT_COLORS,
   MOONLIGHT_COUNT,
-  createStageDustSeed,
   sampleMoonlightIntensity,
   writeStageLightRig
 } from '../src/visual/stageDust';
 
-describe('stage dust rig', () => {
-  it('defines seven invisible lights and a dense dust field', () => {
-    expect(STAGE_LIGHT_COUNT).toBe(7);
-    expect(STAGE_DUST_CAPACITY).toBeGreaterThanOrEqual(1000);
-    expect(STAGE_DUST_VISIBILITY).toBeCloseTo(0.15);
+describe('invisible stage light rig', () => {
+  it('defines five invisible grid lights without a visible dust field', () => {
+    expect(STAGE_LIGHT_COUNT).toBe(5);
   });
 
   it('defines five analogous moonlights with bounded music response', () => {
@@ -26,13 +21,6 @@ describe('stage dust rig', () => {
       .toBeGreaterThan(sampleMoonlightIntensity(0.1, 0.1, 0));
     expect(sampleMoonlightIntensity(Infinity, 4, 4)).toBeLessThanOrEqual(18);
     expect(sampleMoonlightIntensity(Number.NaN, Number.NaN, Number.NaN)).toBeGreaterThanOrEqual(0);
-  });
-
-  it('creates deterministic reusable particle seeds', () => {
-    const target = new Float32Array(4);
-    expect(createStageDustSeed(17, target)).toBe(target);
-    expect(Array.from(target)).toEqual(Array.from(createStageDustSeed(17)));
-    expect(Array.from(target).every((value) => value >= 0 && value <= 1)).toBe(true);
   });
 
   it('writes finite normalized light directions and reacts to tempo', () => {
@@ -50,7 +38,7 @@ describe('stage dust rig', () => {
     expect(Array.from(fast).every(Number.isFinite)).toBe(true);
   });
 
-  it('makes all seven dust light paths brighter with music energy', () => {
+  it('makes all five grid lights brighter with music energy', () => {
     const quiet = writeStageLightRig(
       2,
       0.6,
