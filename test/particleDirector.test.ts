@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   getBassImpactCapacity,
   getBassImpactBeamColorConfig,
+  getBassImpactGradientConfig,
   getBassImpactWaveCapacity,
   getFireworkParticleCapacity,
   getGlassGridRenderConfig,
@@ -58,6 +59,16 @@ describe('planet horizon camera rig', () => {
     expect(getBassImpactBeamColorConfig()).toEqual({
       core: BASS_IMPACT_BEAM_CORE,
       usesWhiteCore: false
+    });
+  });
+
+  it('captures the user gradient per impact and drives the dedicated tint by expansion progress', () => {
+    expect(getBassImpactGradientConfig()).toEqual({
+      startSetting: 'impactColorStart',
+      endSetting: 'impactColorEnd',
+      capturedPerImpact: true,
+      progressSource: 'ringProgress',
+      tintPath: 'impactTint'
     });
   });
 

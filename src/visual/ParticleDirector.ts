@@ -13,6 +13,7 @@ import {
   BASS_IMPACT_MAX_WAVES,
   BASS_IMPACT_WAVE_STRIDE,
   createBassImpactProfile,
+  mixBassImpactColor,
   mixImpactMusicStrength,
   readBassImpactWave,
   sampleBassGridWave,
@@ -20,7 +21,6 @@ import {
   sampleEllipticalDistance,
   sampleImpactHeightVariation,
   selectBassImpactIndex,
-  selectBassImpactPalette,
   writeBassImpactWaves,
   type BassImpactProfile,
   type BassImpactEnvelope,
@@ -157,6 +157,16 @@ export function getBassImpactCapacity(): number {
 
 export function getBassImpactBeamColorConfig() {
   return { core: BASS_IMPACT_BEAM_CORE, usesWhiteCore: false } as const;
+}
+
+export function getBassImpactGradientConfig() {
+  return {
+    startSetting: 'impactColorStart',
+    endSetting: 'impactColorEnd',
+    capturedPerImpact: true,
+    progressSource: 'ringProgress',
+    tintPath: 'impactTint'
+  } as const;
 }
 
 export function getBassImpactWaveCapacity() {
@@ -1148,12 +1158,14 @@ export class ParticleDirector {
       if (center >= 0) {
         const slot = this.bassImpactCursor;
         this.bassImpactCursor = (this.bassImpactCursor + 1) % MAX_BASS_IMPACTS;
-        const palette = selectBassImpactPalette(this.currentTheme, decision.state.beatIndex);
+        const startColor = parseSettingsColor(this.settings.impactColorStart);
+        const endColor = parseSettingsColor(this.settings.impactColorEnd);
+        const ringColor = mixBassImpactColor(startColor, endColor, 0.62);
         const profile = createBassImpactProfile(decision.state.beatIndex * 37, decision.beatInterval);
         this.bassImpactCenters[slot] = center;
         this.bassImpactStartTimes[slot] = elapsed;
-        this.bassImpactStartColors[slot] = palette.start;
-        this.bassImpactEndColors[slot] = palette.end;
+        this.bassImpactStartColors[slot] = startColor;
+        this.bassImpactEndColors[slot] = endColor;
         this.bassImpactFireworkEmitted[slot] = 0;
         const waveOffset = slot * BASS_IMPACT_MAX_WAVES * BASS_IMPACT_WAVE_STRIDE;
         const waveCount = writeBassImpactWaves(
@@ -1173,9 +1185,9 @@ export class ParticleDirector {
         this.bassImpactDurations[slot] = lastWave.delay + profile.duration;
         this.bassImpactTriggerBass[slot] = clampFinite(features.bassEnergy, 0, 1);
         const beamMaterial = this.bassImpactBeams[slot].material;
-        beamMaterial.uniforms.startColor.value.setHex(palette.start);
-        beamMaterial.uniforms.endColor.value.setHex(palette.end);
-        this.bassImpactLights[slot].color.setHex(palette.ring);
+        beamMaterial.uniforms.startColor.value.setHex(startColor);
+        beamMaterial.uniforms.endColor.value.setHex(endColor);
+        this.bassImpactLights[slot].color.setHex(ringColor);
       }
     }
     return maxFlash;
@@ -1225,9 +1237,11 @@ export class ParticleDirector {
       const rowEnd = Math.min(this.gridSize - 1, Math.ceil(waveCenterRow + extent));
       const columnStart = Math.max(0, Math.floor(waveCenterColumn - extent));
       const columnEnd = Math.min(this.gridSize - 1, Math.ceil(waveCenterColumn + extent));
-      const waveColor = waveIndex % 2 === 0
-        ? this.bassImpactStartColors[slot]
-        : this.bassImpactEndColors[slot];
+      const waveColor = mixBassImpactColor(
+        this.bassImpactStartColors[slot],
+        this.bassImpactEndColors[slot],
+        this.bassImpactWaveEnvelope.ringProgress
+      );
       const rotationCosine = Math.cos(wave.rotation);
       const rotationSine = Math.sin(wave.rotation);
 
@@ -2035,6 +2049,10 @@ function createBassBeamMaterial(): THREE.ShaderMaterial {
 function seeded(index: number, salt: number): number {
   const value = Math.sin((index + 1) * 12.9898 + salt * 78.233) * 43758.5453;
   return value - Math.floor(value);
+}
+
+function parseSettingsColor(value: string): number {
+  return Number.parseInt(value.slice(1), 16) & 0xffffff;
 }
 
 function clampFinite(value: number, min: number, max: number): number {
