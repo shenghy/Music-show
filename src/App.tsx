@@ -9,6 +9,7 @@ import { VisualizerStage } from './components/VisualizerStage';
 import { defaultSettings } from './settings/defaultSettings';
 import { loadBrowserSettings, saveBrowserSettings } from './settings/browserSettings';
 import { normalizeSettings } from './settings/visualizerSettings';
+import { useVisualPresets } from './settings/useVisualPresets';
 import { createFallbackInsight } from './insight/songInsight';
 import { createBrowserTracks } from './playback/browserFiles';
 import { resolvePickedTracks } from './playback/trackQueue';
@@ -297,6 +298,8 @@ export function App(): ReactElement {
     void updateSettings(defaultSettings);
   }, [updateSettings]);
 
+  const presetControls = useVisualPresets(settings, updateSettings);
+
   return (
     <main className="app-shell">
       <audio ref={audioRef} crossOrigin="anonymous" />
@@ -338,6 +341,7 @@ export function App(): ReactElement {
       </section>
 
       <InsightPanel
+        {...presetControls}
         insight={insight}
         settings={settings}
         onResetSettings={resetSettings}
