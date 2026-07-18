@@ -81,7 +81,11 @@ describe('planet horizon camera rig', () => {
     expect(getGlassGridRenderConfig()).toMatchObject({
       terrainMeshes: 2,
       passes: 2,
-      dynamicGlowAttributes: 4,
+      dynamicGlowAttributes: 5,
+      pulseColorSource: ['pulseColorStart', 'pulseColorEnd'],
+      pulseColorAttributeComponents: 6,
+      pulseColorUpdate: 'settingsOrTerrainRebuild',
+      perFramePulseColorAllocations: 0,
       shellDepthWrite: false,
       sharedInstanceTransforms: true,
       faceOpacity: 0.4,

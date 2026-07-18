@@ -12,7 +12,7 @@ import {
   sampleInteriorTransmission,
   sampleGridGradientPhase,
   samplePulseLight,
-  selectPulseColorPair
+  writePulseGradientAttributes
 } from '../src/visual/gridAppearance';
 
 describe('grid appearance', () => {
@@ -47,10 +47,18 @@ describe('grid appearance', () => {
     expect(VISUAL_RESPONSE.pulseEmissive).toBeCloseTo(0.92);
   });
 
-  it('selects stable theme-compatible pulse color pairs', () => {
-    expect(selectPulseColorPair(17)).toEqual(selectPulseColorPair(17));
-    expect(selectPulseColorPair(17)).not.toEqual(selectPulseColorPair(18));
-    expect(selectPulseColorPair(Number.NaN)).toEqual(selectPulseColorPair(0));
+  it('writes one allocation-free RGB pulse gradient for every instance', () => {
+    const starts = new Float32Array(6);
+    const ends = new Float32Array(6);
+    writePulseGradientAttributes(0x4f7dff, 0x9b5cff, starts, ends);
+    expect(Array.from(starts)).toEqual([
+      Math.fround(0x4f / 255), Math.fround(0x7d / 255), 1,
+      Math.fround(0x4f / 255), Math.fround(0x7d / 255), 1
+    ]);
+    expect(Array.from(ends)).toEqual([
+      Math.fround(0x9b / 255), Math.fround(0x5c / 255), 1,
+      Math.fround(0x9b / 255), Math.fround(0x5c / 255), 1
+    ]);
   });
 
   it('increases frosted-glass alpha only at viewing edges', () => {

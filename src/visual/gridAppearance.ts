@@ -30,13 +30,6 @@ export const IMPACT_EMISSIVE_COLOR_SOURCE = Object.freeze({
   extraGpuAttributes: 3
 });
 
-const PULSE_COLOR_PAIRS = [
-  [0x4f7dff, 0x9b5cff],
-  [0x45f0ff, 0x467cff],
-  [0xff8a45, 0x9d4dff],
-  [0xff5fa8, 0x536dff]
-] as const;
-
 export type PulseLightSample = {
   center: number;
   neighbor: number;
@@ -70,9 +63,27 @@ export function samplePulseLight(value: number): PulseLightSample {
   };
 }
 
-export function selectPulseColorPair(seed: number): readonly [number, number] {
-  const safeSeed = Number.isFinite(seed) ? Math.abs(Math.floor(seed)) : 0;
-  return PULSE_COLOR_PAIRS[safeSeed % PULSE_COLOR_PAIRS.length];
+export function writePulseGradientAttributes(
+  start: number,
+  end: number,
+  startTarget: Float32Array,
+  endTarget: Float32Array
+): void {
+  const startR = ((start >>> 16) & 0xff) / 255;
+  const startG = ((start >>> 8) & 0xff) / 255;
+  const startB = (start & 0xff) / 255;
+  const endR = ((end >>> 16) & 0xff) / 255;
+  const endG = ((end >>> 8) & 0xff) / 255;
+  const endB = (end & 0xff) / 255;
+  const length = Math.min(startTarget.length, endTarget.length) - 2;
+  for (let offset = 0; offset < length; offset += 3) {
+    startTarget[offset] = startR;
+    startTarget[offset + 1] = startG;
+    startTarget[offset + 2] = startB;
+    endTarget[offset] = endR;
+    endTarget[offset + 1] = endG;
+    endTarget[offset + 2] = endB;
+  }
 }
 
 export function sampleGlassOpacity(fresnel: number): number {

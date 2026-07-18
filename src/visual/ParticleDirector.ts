@@ -51,7 +51,7 @@ import {
   PULSE_LIGHT_RESPONSE,
   VISUAL_RESPONSE,
   sampleInteriorTransmission,
-  selectPulseColorPair
+  writePulseGradientAttributes
 } from './gridAppearance';
 import { NIGHT_SKY_CAPACITY, createNightStarSeed } from './nightSky';
 import {
@@ -199,7 +199,11 @@ export function getGlassGridRenderConfig() {
   return {
     terrainMeshes: 2,
     passes: 2,
-    dynamicGlowAttributes: 4,
+    dynamicGlowAttributes: 5,
+    pulseColorSource: ['pulseColorStart', 'pulseColorEnd'],
+    pulseColorAttributeComponents: 6,
+    pulseColorUpdate: 'settingsOrTerrainRebuild',
+    perFramePulseColorAllocations: 0,
     shellDepthWrite: false,
     sharedInstanceTransforms: true,
     faceOpacity: GLASS_LAYERS.faceOpacity,
@@ -424,6 +428,7 @@ export class ParticleDirector {
   private readonly haloAxis = new THREE.Vector3(0, 0, 1);
   private readonly haloNormal = new THREE.Vector3();
   private readonly haloColor = new THREE.Color();
+  private readonly pulseGlowStartColor = new THREE.Color();
   private readonly pulseGlowColor = new THREE.Color();
   private readonly pulseGlowEndColor = new THREE.Color();
   private readonly tempoState = createTempoTrackerState();
@@ -486,7 +491,8 @@ export class ParticleDirector {
   private impactGlow = new Float32Array();
   private impactTint = new Float32Array();
   private pulseGlow = new Float32Array();
-  private pulseHue = new Float32Array();
+  private pulseColorStart = new Float32Array();
+  private pulseColorEnd = new Float32Array();
   private bassImpactPrimaryColors = new Uint32Array();
   private bassImpactSecondaryColors = new Uint32Array();
   private readonly bassGridWaveSample: BassGridWaveSample = { lift: 0, primary: 0, secondary: 0, glow: 0 };
@@ -609,6 +615,8 @@ export class ParticleDirector {
 
   updateSettings(settings: AppSettings): void {
     const densityChanged = settings.gridDensity !== this.settings.gridDensity;
+    const pulseColorsChanged = settings.pulseColorStart !== this.settings.pulseColorStart
+      || settings.pulseColorEnd !== this.settings.pulseColorEnd;
     const sparksDisabled = this.settings.sparksEnabled && !settings.sparksEnabled;
     const ripplesDisabled = this.settings.ripplesEnabled && !settings.ripplesEnabled;
     this.settings = settings;
@@ -625,6 +633,8 @@ export class ParticleDirector {
       this.pixelRatio = Math.min(this.pixelRatio, this.targetPixelRatio());
       this.rebuildTerrain(this.effectiveDensity);
       this.resize();
+    } else if (pulseColorsChanged) {
+      this.writePulseColors();
     }
   }
 
@@ -747,9 +757,7 @@ export class ParticleDirector {
         && pulseTopGlowCount < MAX_PULSE_TOP_GLOWS
       ) {
         const glow = Math.min(PULSE_LIGHT_RESPONSE.topGlowMax, this.localPulseSource[index]);
-        const colorPair = selectPulseColorPair(index);
-        this.pulseGlowEndColor.setHex(colorPair[1]);
-        this.pulseGlowColor.setHex(colorPair[0]).lerp(this.pulseGlowEndColor, 0.48);
+        this.pulseGlowColor.copy(this.pulseGlowStartColor).lerp(this.pulseGlowEndColor, 0.48);
         this.pulseGlowColor.multiplyScalar(0.55 + glow * 0.65);
         this.dummy.position.set(
           frame.position[0] + frame.normal[0] * (SURFACE_OFFSET + height + 0.16),
@@ -856,6 +864,19 @@ export class ParticleDirector {
     this.renderer.domElement.remove();
   }
 
+  private writePulseColors(geometry?: THREE.BufferGeometry): void {
+    const start = parseSettingsColor(this.settings.pulseColorStart);
+    const end = parseSettingsColor(this.settings.pulseColorEnd);
+    writePulseGradientAttributes(start, end, this.pulseColorStart, this.pulseColorEnd);
+    this.pulseGlowStartColor.setHex(start);
+    this.pulseGlowEndColor.setHex(end);
+    const targetGeometry = geometry ?? this.terrain?.geometry;
+    const startAttribute = targetGeometry?.getAttribute('pulseColorStart');
+    const endAttribute = targetGeometry?.getAttribute('pulseColorEnd');
+    if (startAttribute) startAttribute.needsUpdate = true;
+    if (endAttribute) endAttribute.needsUpdate = true;
+  }
+
   private rebuildTerrain(density: GridDensity): void {
     if (this.terrain) {
       this.planetGroup.remove(this.terrain, this.terrainInner);
@@ -881,7 +902,8 @@ export class ParticleDirector {
     this.impactGlow = new Float32Array(count);
     this.impactTint = new Float32Array(count * 3);
     this.pulseGlow = new Float32Array(count);
-    this.pulseHue = new Float32Array(count);
+    this.pulseColorStart = new Float32Array(count * 3);
+    this.pulseColorEnd = new Float32Array(count * 3);
     this.bassImpactPrimaryColors = new Uint32Array(count);
     this.bassImpactSecondaryColors = new Uint32Array(count);
     this.cellWidthsX = new Float32Array(count);
@@ -908,9 +930,14 @@ export class ParticleDirector {
       new THREE.InstancedBufferAttribute(this.pulseGlow, 1).setUsage(THREE.DynamicDrawUsage)
     );
     geometry.setAttribute(
-      'pulseHue',
-      new THREE.InstancedBufferAttribute(this.pulseHue, 1)
+      'pulseColorStart',
+      new THREE.InstancedBufferAttribute(this.pulseColorStart, 3).setUsage(THREE.DynamicDrawUsage)
     );
+    geometry.setAttribute(
+      'pulseColorEnd',
+      new THREE.InstancedBufferAttribute(this.pulseColorEnd, 3).setUsage(THREE.DynamicDrawUsage)
+    );
+    this.writePulseColors(geometry);
     const material = createGradientTerrainMaterial(this.currentGridTheme);
     this.terrain = new THREE.InstancedMesh(geometry, material, count);
     this.terrain.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -935,7 +962,6 @@ export class ParticleDirector {
       this.localMotionWeights[index] = motionSeed.weight;
       this.localMotionPhases[index] = motionSeed.phase;
       this.localMotionBandMixes[index] = motionSeed.bandMix;
-      this.pulseHue[index] = index % 4;
       const dimensions = getHorizonPatchCellDimensions(frame, this.gridSize, PLANET_RADIUS);
       this.cellWidthsX[index] = dimensions.x * GRID_COLUMN_WIDTH_SCALE;
       this.cellWidthsZ[index] = dimensions.z * GRID_COLUMN_WIDTH_SCALE;
@@ -1861,16 +1887,16 @@ function createGradientTerrainMaterial(theme: GridTheme): THREE.MeshStandardMate
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
-        '#include <common>\nattribute float impactGlow;\nattribute vec3 impactTint;\nattribute float pulseGlow;\nattribute float pulseHue;\nvarying float vColumnY;\nvarying vec2 vGridPosition;\nvarying float vImpactGlow;\nvarying vec3 vImpactTint;\nvarying float vPulseGlow;\nvarying float vPulseHue;'
+        '#include <common>\nattribute float impactGlow;\nattribute vec3 impactTint;\nattribute float pulseGlow;\nattribute vec3 pulseColorStart;\nattribute vec3 pulseColorEnd;\nvarying float vColumnY;\nvarying vec2 vGridPosition;\nvarying float vImpactGlow;\nvarying vec3 vImpactTint;\nvarying float vPulseGlow;\nvarying vec3 vPulseColorStart;\nvarying vec3 vPulseColorEnd;'
       )
       .replace(
         '#include <begin_vertex>',
-        '#include <begin_vertex>\nvColumnY = position.y;\nvGridPosition = vec2(instanceMatrix[3].x, instanceMatrix[3].z);\nvImpactGlow = impactGlow;\nvImpactTint = impactTint;\nvPulseGlow = pulseGlow;\nvPulseHue = pulseHue;'
+        '#include <begin_vertex>\nvColumnY = position.y;\nvGridPosition = vec2(instanceMatrix[3].x, instanceMatrix[3].z);\nvImpactGlow = impactGlow;\nvImpactTint = impactTint;\nvPulseGlow = pulseGlow;\nvPulseColorStart = pulseColorStart;\nvPulseColorEnd = pulseColorEnd;'
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nuniform float time;\nuniform float tempo;\nuniform vec3 bottomColor;\nuniform vec3 topColor;\nuniform vec3 accentColor;\nuniform float fresnelStrength;\nuniform float iridescenceStrength;\nuniform float flowSpeed;\nuniform float interiorLight;\nuniform vec3 coreColor;\nvarying float vColumnY;\nvarying vec2 vGridPosition;\nvarying float vImpactGlow;\nvarying vec3 vImpactTint;\nvarying float vPulseGlow;\nvarying float vPulseHue;'
+        '#include <common>\nuniform float time;\nuniform float tempo;\nuniform vec3 bottomColor;\nuniform vec3 topColor;\nuniform vec3 accentColor;\nuniform float fresnelStrength;\nuniform float iridescenceStrength;\nuniform float flowSpeed;\nuniform float interiorLight;\nuniform vec3 coreColor;\nvarying float vColumnY;\nvarying vec2 vGridPosition;\nvarying float vImpactGlow;\nvarying vec3 vImpactTint;\nvarying float vPulseGlow;\nvarying vec3 vPulseColorStart;\nvarying vec3 vPulseColorEnd;'
       )
       .replace(
         'vec4 diffuseColor = vec4( diffuse, opacity );',
@@ -1880,13 +1906,7 @@ function createGradientTerrainMaterial(theme: GridTheme): THREE.MeshStandardMate
          float fresnel = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 2.2);
           float rainbowPhase = vGridPosition.x * 0.08 + vGridPosition.y * 0.05 - time * flowSpeed;
           vec3 rainbow = 0.5 + 0.5 * cos(rainbowPhase + vec3(0.0, 2.094, 4.188));
-          vec3 pulseStart = vPulseHue < 0.5 ? vec3(0.31, 0.49, 1.0)
-            : (vPulseHue < 1.5 ? vec3(0.27, 0.94, 1.0)
-            : (vPulseHue < 2.5 ? vec3(1.0, 0.54, 0.27) : vec3(1.0, 0.37, 0.66)));
-          vec3 pulseEnd = vPulseHue < 0.5 ? vec3(0.61, 0.36, 1.0)
-            : (vPulseHue < 1.5 ? vec3(0.28, 0.49, 1.0)
-            : (vPulseHue < 2.5 ? vec3(0.62, 0.30, 1.0) : vec3(0.33, 0.43, 1.0)));
-          vec3 pulseColor = mix(pulseStart, pulseEnd, smoothstep(0.05, 0.95, verticalMix));
+          vec3 pulseColor = mix(vPulseColorStart, vPulseColorEnd, smoothstep(0.05, 0.95, verticalMix));
           float interiorTransmission = interiorLight * (1.0 - smoothstep(0.08, 1.0, vColumnY));
          columnGradient *= 0.68;
          columnGradient = mix(columnGradient, coreColor, interiorTransmission * 0.58);
@@ -1915,7 +1935,7 @@ function createGradientTerrainMaterial(theme: GridTheme): THREE.MeshStandardMate
           + vImpactTint * vImpactGlow * ${VISUAL_RESPONSE.impactEmissive.toFixed(2)};`
       );
   };
-  material.customProgramCacheKey = () => 'music-show-impact-tint-v5';
+  material.customProgramCacheKey = () => 'music-show-pulse-gradient-v6';
   return material;
 }
 
@@ -1934,19 +1954,22 @@ function createInnerTerrainMaterial(theme: GridTheme): THREE.ShaderMaterial {
     uniforms,
     vertexShader: `
       attribute float pulseGlow;
-      attribute float pulseHue;
+      attribute vec3 pulseColorStart;
+      attribute vec3 pulseColorEnd;
       attribute float impactGlow;
       attribute vec3 impactTint;
       varying float vColumnY;
       varying float vPulseGlow;
-      varying float vPulseHue;
+      varying vec3 vPulseColorStart;
+      varying vec3 vPulseColorEnd;
       varying float vImpactGlow;
       varying vec3 vImpactTint;
       varying vec3 vInstanceColor;
       void main() {
         vColumnY = position.y;
         vPulseGlow = pulseGlow;
-        vPulseHue = pulseHue;
+        vPulseColorStart = pulseColorStart;
+        vPulseColorEnd = pulseColorEnd;
         vImpactGlow = impactGlow;
         vImpactTint = impactTint;
         #ifdef USE_INSTANCING_COLOR
@@ -1963,19 +1986,14 @@ function createInnerTerrainMaterial(theme: GridTheme): THREE.ShaderMaterial {
       uniform vec3 coreColor;
       varying float vColumnY;
       varying float vPulseGlow;
-      varying float vPulseHue;
+      varying vec3 vPulseColorStart;
+      varying vec3 vPulseColorEnd;
       varying float vImpactGlow;
       varying vec3 vImpactTint;
       varying vec3 vInstanceColor;
       void main() {
         float vertical = smoothstep(0.02, 0.98, vColumnY);
-        vec3 pulseStart = vPulseHue < 0.5 ? vec3(0.31, 0.49, 1.0)
-          : (vPulseHue < 1.5 ? vec3(0.27, 0.94, 1.0)
-          : (vPulseHue < 2.5 ? vec3(1.0, 0.54, 0.27) : vec3(1.0, 0.37, 0.66)));
-        vec3 pulseEnd = vPulseHue < 0.5 ? vec3(0.61, 0.36, 1.0)
-          : (vPulseHue < 1.5 ? vec3(0.28, 0.49, 1.0)
-          : (vPulseHue < 2.5 ? vec3(0.62, 0.30, 1.0) : vec3(0.33, 0.43, 1.0)));
-        vec3 pulseColor = mix(pulseStart, pulseEnd, vertical);
+        vec3 pulseColor = mix(vPulseColorStart, vPulseColorEnd, vertical);
         float pulse = clamp(vPulseGlow, 0.0, 1.0);
         float brightness = min(${GLASS_LAYERS.innerGlowMax.toFixed(2)}, 0.18 + interiorLight * 0.32 + pulse * 0.34);
         vec3 color = mix(vInstanceColor, coreColor, 0.58) * brightness;
