@@ -16,6 +16,7 @@ import {
   mixBassImpactColor,
   mixImpactMusicStrength,
   readBassImpactWave,
+  sampleBassGridColorCrest,
   sampleBassGridWave,
   sampleBassImpactEnvelope,
   sampleEllipticalDistance,
@@ -57,7 +58,6 @@ import {
   IMPACT_TINT_RESPONSE,
   selectImpactTintColor
 } from './impactTint';
-import { advanceImpactTrailStrength } from './impactColorTrail';
 import { dampTerrainValue, type TerrainSample } from './reactorTerrain';
 import { mixThemeGradient, REACTOR_THEMES, resolveReactorTheme } from './reactorThemes';
 import {
@@ -205,8 +205,10 @@ export function getGlassGridRenderConfig() {
     impactTintSurfaceStage: 'afterBaseColor',
     innerImpactTint: true,
     baseInstanceColorPreserved: true,
-    impactColorLifetime: 'untilColumnSettles',
-    retainedImpactTint: true,
+    impactColorLifetime: 'currentCrestOnly',
+    retainedImpactTint: false,
+    colorBandColumns: [2, 4],
+    heightSamplingUnchanged: true,
     perFrameTrailAllocations: 0,
     widthScale: GRID_COLUMN_WIDTH_SCALE,
     ...GLASS_APPEARANCE,
@@ -471,13 +473,13 @@ export class ParticleDirector {
   private bassImpactPrimary = new Float32Array();
   private bassImpactSecondary = new Float32Array();
   private impactGlow = new Float32Array();
-  private impactTrailGlow = new Float32Array();
   private impactTint = new Float32Array();
   private pulseGlow = new Float32Array();
   private pulseHue = new Float32Array();
   private bassImpactPrimaryColors = new Uint32Array();
   private bassImpactSecondaryColors = new Uint32Array();
   private readonly bassGridWaveSample: BassGridWaveSample = { lift: 0, primary: 0, secondary: 0, glow: 0 };
+  private readonly bassGridColorSample: BassGridWaveSample = { lift: 0, primary: 0, secondary: 0, glow: 0 };
   private readonly bassBeamAxis = new THREE.Vector3(0, 1, 0);
   private readonly bassImpactNormal = new THREE.Vector3();
   private readonly impactTintColor = new THREE.Color();
@@ -710,26 +712,18 @@ export class ParticleDirector {
         this.bassImpactSecondaryColors[index],
         secondaryImpact
       );
-      const retainedImpactGlow = advanceImpactTrailStrength(
-        this.impactTrailGlow[index],
-        this.impactGlow[index],
-        Math.max(0, height - baseTargetHeight),
-        delta
-      );
-      this.impactTrailGlow[index] = retainedImpactGlow;
-      this.impactGlow[index] = retainedImpactGlow;
       const tintOffset = index * 3;
       if (impactTint !== 0) {
         this.impactTintColor.setHex(impactTint);
         this.impactTint[tintOffset] = this.impactTintColor.r;
         this.impactTint[tintOffset + 1] = this.impactTintColor.g;
         this.impactTint[tintOffset + 2] = this.impactTintColor.b;
-      } else if (retainedImpactGlow === 0) {
+      } else {
         this.impactTint[tintOffset] = 0;
         this.impactTint[tintOffset + 1] = 0;
         this.impactTint[tintOffset + 2] = 0;
       }
-      maxImpactGlow = Math.max(maxImpactGlow, retainedImpactGlow);
+      maxImpactGlow = Math.max(maxImpactGlow, this.impactGlow[index]);
       this.terrain.setColorAt(index, this.color);
       if (
         this.localPulseSource[index] > 0.38
@@ -868,7 +862,6 @@ export class ParticleDirector {
     this.bassImpactPrimary = new Float32Array(count);
     this.bassImpactSecondary = new Float32Array(count);
     this.impactGlow = new Float32Array(count);
-    this.impactTrailGlow = new Float32Array(count);
     this.impactTint = new Float32Array(count * 3);
     this.pulseGlow = new Float32Array(count);
     this.pulseHue = new Float32Array(count);
@@ -1281,9 +1274,17 @@ export class ParticleDirector {
             this.bassImpactProfile,
             this.bassGridWaveSample
           );
+          sampleBassGridColorCrest(
+            distance,
+            this.gridSize,
+            this.bassImpactWaveEnvelope.ringProgress,
+            this.bassImpactWaveEnvelope.surfaceWave * musicStrength,
+            this.bassImpactProfile,
+            this.bassGridColorSample
+          );
           const index = row * this.gridSize + column;
-          if (this.bassGridWaveSample.glow > this.impactGlow[index]) {
-            this.impactGlow[index] = this.bassGridWaveSample.glow;
+          if (this.bassGridColorSample.glow > this.impactGlow[index]) {
+            this.impactGlow[index] = this.bassGridColorSample.glow;
           }
           const angle = deltaRow * 0.11 + deltaColumn * 0.07;
           const variedLift = this.bassGridWaveSample.lift
@@ -1291,12 +1292,12 @@ export class ParticleDirector {
           if (variedLift > this.bassImpactLift[index]) {
             this.bassImpactLift[index] = variedLift;
           }
-          if (this.bassGridWaveSample.primary > this.bassImpactPrimary[index]) {
-            this.bassImpactPrimary[index] = this.bassGridWaveSample.primary;
+          if (this.bassGridColorSample.primary > this.bassImpactPrimary[index]) {
+            this.bassImpactPrimary[index] = this.bassGridColorSample.primary;
             this.bassImpactPrimaryColors[index] = waveColor;
           }
-          if (this.bassGridWaveSample.secondary > this.bassImpactSecondary[index]) {
-            this.bassImpactSecondary[index] = this.bassGridWaveSample.secondary;
+          if (this.bassGridColorSample.secondary > this.bassImpactSecondary[index]) {
+            this.bassImpactSecondary[index] = this.bassGridColorSample.secondary;
             this.bassImpactSecondaryColors[index] = waveColor;
           }
         }
@@ -1324,7 +1325,6 @@ export class ParticleDirector {
     this.bassImpactPrimary.fill(0);
     this.bassImpactSecondary.fill(0);
     this.impactGlow.fill(0);
-    this.impactTrailGlow.fill(0);
     this.impactTint.fill(0);
     this.bassImpactPrimaryColors.fill(0);
     this.bassImpactSecondaryColors.fill(0);

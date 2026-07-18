@@ -93,8 +93,10 @@ describe('planet horizon camera rig', () => {
       impactTintSurfaceStage: 'afterBaseColor',
       innerImpactTint: true,
       baseInstanceColorPreserved: true,
-      impactColorLifetime: 'untilColumnSettles',
-      retainedImpactTint: true,
+      impactColorLifetime: 'currentCrestOnly',
+      retainedImpactTint: false,
+      colorBandColumns: [2, 4],
+      heightSamplingUnchanged: true,
       perFrameTrailAllocations: 0,
       widthScale: 0.9
     });
