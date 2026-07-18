@@ -218,6 +218,20 @@ export function mixImpactMusicStrength(
   return clampFinite(trigger * 0.4 + (live * 0.8 + beat * 0.2) * 0.6, 0, 1);
 }
 
+export function mixBassImpactColor(start: number, end: number, progress: number): number {
+  const amount = clampFinite(progress, 0, 1);
+  const red = mixColorChannel(start, end, amount, 16);
+  const green = mixColorChannel(start, end, amount, 8);
+  const blue = mixColorChannel(start, end, amount, 0);
+  return red << 16 | green << 8 | blue;
+}
+
+function mixColorChannel(start: number, end: number, amount: number, shift: number): number {
+  const from = start >> shift & 0xff;
+  const to = end >> shift & 0xff;
+  return Math.round(from + (to - from) * amount);
+}
+
 export function selectBassImpactPalette(theme: ReactorTheme, pulseIndex: number): BassImpactPalette {
   const safePulse = Number.isFinite(pulseIndex) ? Math.max(0, Math.floor(pulseIndex) - 1) : 0;
   const offset = THEME_PALETTE_OFFSETS[theme] ?? 0;

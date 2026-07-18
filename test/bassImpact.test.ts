@@ -5,6 +5,7 @@ import {
   BASS_IMPACT_WAVE_STRIDE,
   advanceBassImpact,
   createBassImpactProfile,
+  mixBassImpactColor,
   mixImpactMusicStrength,
   createBassImpactState,
   readBassImpactWave,
@@ -212,6 +213,15 @@ describe('bass grid wave sampling', () => {
 });
 
 describe('bass impact art direction', () => {
+  it('interpolates the configured impact color from center to edge', () => {
+    expect(mixBassImpactColor(0x24105e, 0x6329b8, 0)).toBe(0x24105e);
+    expect(mixBassImpactColor(0x24105e, 0x6329b8, 1)).toBe(0x6329b8);
+    expect(mixBassImpactColor(0x000000, 0xffffff, 0.5)).toBe(0x808080);
+    expect(mixBassImpactColor(0x24105e, 0x6329b8, -2)).toBe(0x24105e);
+    expect(mixBassImpactColor(0x24105e, 0x6329b8, 8)).toBe(0x6329b8);
+    expect(mixBassImpactColor(0x24105e, 0x6329b8, Number.NaN)).toBe(0x24105e);
+  });
+
   it('keeps every impact color dark amethyst without a near-white channel mix', () => {
     const isDarkAmethyst = (color: number) => {
       const red = color >> 16 & 0xff;
