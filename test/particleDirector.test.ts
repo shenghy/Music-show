@@ -57,10 +57,15 @@ describe('planet horizon camera rig', () => {
     expect(getVisibleStageLightMeshCount()).toBe(0);
   });
 
-  it('renders dense glass and impact glow in one instanced terrain mesh', () => {
+  it('renders dense glass with shared translucent shell and inner light passes', () => {
     expect(getGlassGridRenderConfig()).toMatchObject({
-      terrainMeshes: 1,
-      dynamicGlowAttributes: 1,
+      terrainMeshes: 2,
+      passes: 2,
+      dynamicGlowAttributes: 3,
+      shellDepthWrite: false,
+      sharedInstanceTransforms: true,
+      faceOpacity: 0.4,
+      edgeOpacity: 0.65,
       impactRingMeshes: 0,
       stageLights: 7,
       widthScale: 0.9

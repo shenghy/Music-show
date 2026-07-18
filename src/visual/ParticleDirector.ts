@@ -38,6 +38,7 @@ import {
   GRID_BASE_HEIGHT,
   GRID_COLUMN_WIDTH_SCALE,
   GRID_MAX_HEIGHT,
+  GLASS_LAYERS,
   GLASS_APPEARANCE,
   PULSE_LIGHT_RESPONSE,
   VISUAL_RESPONSE,
@@ -86,6 +87,11 @@ type GradientTerrainUniforms = {
   fresnelStrength: { value: number };
   iridescenceStrength: { value: number };
   flowSpeed: { value: number };
+  interiorLight: { value: number };
+  coreColor: { value: THREE.Color };
+};
+
+type InnerTerrainUniforms = {
   interiorLight: { value: number };
   coreColor: { value: THREE.Color };
 };
@@ -152,8 +158,13 @@ export function getGridColumnProportions() {
 
 export function getGlassGridRenderConfig() {
   return {
-    terrainMeshes: 1,
-    dynamicGlowAttributes: 1,
+    terrainMeshes: 2,
+    passes: 2,
+    dynamicGlowAttributes: 3,
+    shellDepthWrite: false,
+    sharedInstanceTransforms: true,
+    faceOpacity: GLASS_LAYERS.faceOpacity,
+    edgeOpacity: GLASS_LAYERS.edgeOpacity,
     impactRingMeshes: 0,
     stageLights: STAGE_LIGHT_COUNT,
     widthScale: GRID_COLUMN_WIDTH_SCALE,
@@ -270,6 +281,7 @@ export class ParticleDirector {
   private readonly planetCore: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
   private readonly atmosphere: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private terrain!: THREE.InstancedMesh<THREE.BoxGeometry, THREE.MeshStandardMaterial>;
+  private terrainInner!: THREE.InstancedMesh<THREE.BoxGeometry, THREE.ShaderMaterial>;
   private frames: SphereFrame[] = [];
   private heights = new Float32Array();
   private sparkleWeights = new Float32Array();
@@ -682,6 +694,8 @@ export class ParticleDirector {
     gradientUniforms.tempo.value = 0.25 + features.beatPulse * 0.75;
     const interiorLight = sampleInteriorTransmission(features.bassEnergy, features.volume);
     gradientUniforms.interiorLight.value = interiorLight;
+    const innerUniforms = this.terrainInner.material.uniforms as InnerTerrainUniforms;
+    innerUniforms.interiorLight.value = interiorLight;
     this.nightSky.material.uniforms.time.value = elapsedTime;
     this.nightSky.material.uniforms.treble.value = clampFinite(features.trebleEnergy, 0, 1);
 
@@ -718,8 +732,10 @@ export class ParticleDirector {
     this.disposed = true;
     this.resizeObserver.disconnect();
     this.terrain.dispose();
+    this.terrainInner.dispose();
     this.terrain.geometry.dispose();
     this.terrain.material.dispose();
+    this.terrainInner.material.dispose();
     this.planetCore.geometry.dispose();
     this.planetCore.material.dispose();
     this.atmosphere.geometry.dispose();
@@ -748,10 +764,12 @@ export class ParticleDirector {
 
   private rebuildTerrain(density: GridDensity): void {
     if (this.terrain) {
-      this.planetGroup.remove(this.terrain);
+      this.planetGroup.remove(this.terrain, this.terrainInner);
       this.terrain.dispose();
+      this.terrainInner.dispose();
       this.terrain.geometry.dispose();
       this.terrain.material.dispose();
+      this.terrainInner.material.dispose();
     }
     this.gridSize = getGridSizeForDensity(density);
     this.frames = createHorizonPatchFrames(this.gridSize, PLANET_RADIUS);
@@ -798,6 +816,15 @@ export class ParticleDirector {
     this.terrain = new THREE.InstancedMesh(geometry, material, count);
     this.terrain.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.terrain.frustumCulled = false;
+    this.terrain.renderOrder = 2;
+    this.terrainInner = new THREE.InstancedMesh(
+      geometry,
+      createInnerTerrainMaterial(this.currentTheme),
+      count
+    );
+    this.terrainInner.instanceMatrix = this.terrain.instanceMatrix;
+    this.terrainInner.frustumCulled = false;
+    this.terrainInner.renderOrder = 1;
     for (let index = 0; index < count; index += 1) {
       const frame = this.frames[index];
       const motionSeed = createGridMotionSeed(index);
@@ -833,7 +860,8 @@ export class ParticleDirector {
       ));
       this.terrain.setColorAt(index, this.color);
     }
-    this.planetGroup.add(this.terrain);
+    this.terrainInner.instanceColor = this.terrain.instanceColor;
+    this.planetGroup.add(this.terrainInner, this.terrain);
     this.clearTreblePeaks();
     this.clearBassImpacts();
   }
@@ -1662,6 +1690,7 @@ export class ParticleDirector {
     gradientUniforms.topColor.value.setHex(palette.gradient[2]);
     gradientUniforms.accentColor.value.setHex(palette.gradient[3]);
     gradientUniforms.coreColor.value.setHex(palette.core);
+    (this.terrainInner.material.uniforms as InnerTerrainUniforms).coreColor.value.setHex(palette.core);
     this.bloomPass.strength = palette.bloom;
   }
 
@@ -1728,9 +1757,10 @@ function createGradientTerrainMaterial(theme: ReactorTheme): THREE.MeshStandardM
     emissiveIntensity: 0.92,
     metalness: 0.5,
     opacity: GLASS_APPEARANCE.opacity,
+    premultipliedAlpha: true,
     roughness: 0.2,
     transparent: true,
-    depthWrite: true
+    depthWrite: false
   });
   material.userData.gradientUniforms = uniforms;
   material.onBeforeCompile = (shader) => {
@@ -1770,9 +1800,12 @@ function createGradientTerrainMaterial(theme: ReactorTheme): THREE.MeshStandardM
          columnGradient = mix(columnGradient, accentColor, fieldWave * (0.10 + verticalMix * 0.14));
           columnGradient = mix(columnGradient, rainbow, iridescenceStrength * (0.26 + fresnel * 0.38));
           columnGradient = mix(columnGradient, pulseColor, vPulseGlow * (0.26 + verticalMix * 0.28));
-         columnGradient += vec3(0.72, 0.86, 1.0) * fresnel * fresnelStrength;
-         columnGradient += vec3(0.8, 0.9, 1.0) * smoothstep(0.82, 1.0, verticalMix) * ${GLASS_APPEARANCE.topGlow.toFixed(2)};
-         vec4 diffuseColor = vec4(diffuse * columnGradient, opacity);`
+          columnGradient += vec3(0.72, 0.86, 1.0) * fresnel * fresnelStrength;
+          columnGradient += vec3(0.8, 0.9, 1.0) * smoothstep(0.82, 1.0, verticalMix) * ${GLASS_APPEARANCE.topGlow.toFixed(2)};
+          float frostedNoise = 0.5 + 0.5 * sin(vGridPosition.x * 0.41 + vGridPosition.y * 0.37 + vColumnY * 7.0);
+          float shellAlpha = mix(${GLASS_LAYERS.faceOpacity.toFixed(2)}, ${GLASS_LAYERS.edgeOpacity.toFixed(2)}, fresnel);
+          shellAlpha *= 0.82 + frostedNoise * 0.18;
+          vec4 diffuseColor = vec4(diffuse * columnGradient, shellAlpha);`
       )
       .replace(
         'vec3 totalEmissiveRadiance = emissive;',
@@ -1784,6 +1817,66 @@ function createGradientTerrainMaterial(theme: ReactorTheme): THREE.MeshStandardM
   };
   material.customProgramCacheKey = () => 'music-show-pulse-glass-v4';
   return material;
+}
+
+function createInnerTerrainMaterial(theme: ReactorTheme): THREE.ShaderMaterial {
+  const palette = REACTOR_THEMES[theme];
+  const uniforms: InnerTerrainUniforms = {
+    interiorLight: { value: VISUAL_RESPONSE.interiorBase },
+    coreColor: { value: new THREE.Color(palette.core) }
+  };
+  return new THREE.ShaderMaterial({
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
+    transparent: true,
+    vertexColors: true,
+    uniforms,
+    vertexShader: `
+      attribute float pulseGlow;
+      attribute float pulseHue;
+      varying float vColumnY;
+      varying float vPulseGlow;
+      varying float vPulseHue;
+      varying vec3 vInstanceColor;
+      void main() {
+        vColumnY = position.y;
+        vPulseGlow = pulseGlow;
+        vPulseHue = pulseHue;
+        #ifdef USE_INSTANCING_COLOR
+          vInstanceColor = instanceColor;
+        #else
+          vInstanceColor = vec3(0.18, 0.32, 0.72);
+        #endif
+        vec3 transformed = vec3(position.x * 0.68, position.y, position.z * 0.68);
+        gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(transformed, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float interiorLight;
+      uniform vec3 coreColor;
+      varying float vColumnY;
+      varying float vPulseGlow;
+      varying float vPulseHue;
+      varying vec3 vInstanceColor;
+      void main() {
+        float vertical = smoothstep(0.02, 0.98, vColumnY);
+        vec3 pulseStart = vPulseHue < 0.5 ? vec3(0.31, 0.49, 1.0)
+          : (vPulseHue < 1.5 ? vec3(0.27, 0.94, 1.0)
+          : (vPulseHue < 2.5 ? vec3(1.0, 0.54, 0.27) : vec3(1.0, 0.37, 0.66)));
+        vec3 pulseEnd = vPulseHue < 0.5 ? vec3(0.61, 0.36, 1.0)
+          : (vPulseHue < 1.5 ? vec3(0.28, 0.49, 1.0)
+          : (vPulseHue < 2.5 ? vec3(0.62, 0.30, 1.0) : vec3(0.33, 0.43, 1.0)));
+        vec3 pulseColor = mix(pulseStart, pulseEnd, vertical);
+        float pulse = clamp(vPulseGlow, 0.0, 1.0);
+        float brightness = min(${GLASS_LAYERS.innerGlowMax.toFixed(2)}, 0.18 + interiorLight * 0.32 + pulse * 0.34);
+        vec3 color = mix(vInstanceColor, coreColor, 0.58) * brightness;
+        color += pulseColor * pulse * (0.18 + vertical * 0.32);
+        float alpha = clamp(0.08 + interiorLight * 0.2 + pulse * 0.16, 0.05, 0.38);
+        gl_FragColor = vec4(color, alpha);
+      }
+    `
+  });
 }
 
 function createCurvedPatchGeometry(
