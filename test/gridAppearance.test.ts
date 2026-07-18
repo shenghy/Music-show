@@ -4,6 +4,8 @@ import {
   GRID_COLUMN_WIDTH_SCALE,
   GRID_MAX_HEIGHT,
   GLASS_APPEARANCE,
+  VISUAL_RESPONSE,
+  sampleInteriorTransmission,
   sampleGridGradientPhase
 } from '../src/visual/gridAppearance';
 
@@ -21,6 +23,19 @@ describe('grid appearance', () => {
     expect(GLASS_APPEARANCE.iridescenceStrength).toBeGreaterThan(0);
     expect(GLASS_APPEARANCE.iridescenceStrength).toBeLessThanOrEqual(1);
     expect(Object.values(GLASS_APPEARANCE).every(Number.isFinite)).toBe(true);
+  });
+
+  it('uses softer impact glow and a longer local music stretch', () => {
+    expect(VISUAL_RESPONSE.impactEmissive).toBeCloseTo(1.3);
+    expect(VISUAL_RESPONSE.impactBloom).toBeCloseTo(0.28);
+    expect(VISUAL_RESPONSE.localStretch).toBeCloseTo(4.5);
+  });
+
+  it('bounds interior light while increasing it with bass and volume', () => {
+    expect(sampleInteriorTransmission(0.8, 0.7))
+      .toBeGreaterThan(sampleInteriorTransmission(0.1, 0.1));
+    expect(sampleInteriorTransmission(4, Number.POSITIVE_INFINITY)).toBeLessThanOrEqual(1);
+    expect(sampleInteriorTransmission(Number.NaN, Number.NaN)).toBeGreaterThanOrEqual(0);
   });
 
   it('produces a bounded moving spatial gradient', () => {

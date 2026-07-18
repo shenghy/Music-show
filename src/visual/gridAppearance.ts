@@ -10,6 +10,23 @@ export const GLASS_APPEARANCE = Object.freeze({
   flowSpeed: 0.22
 });
 
+export const VISUAL_RESPONSE = Object.freeze({
+  impactEmissive: 1.3,
+  impactBloom: 0.28,
+  localStretch: 4.5,
+  interiorBase: 0.22,
+  interiorBass: 0.48,
+  interiorVolume: 0.22
+});
+
+export function sampleInteriorTransmission(bass: number, volume: number): number {
+  return clamp(
+    VISUAL_RESPONSE.interiorBase
+      + clamp(bass) * VISUAL_RESPONSE.interiorBass
+      + clamp(volume) * VISUAL_RESPONSE.interiorVolume
+  );
+}
+
 export function sampleGridGradientPhase(
   u: number,
   v: number,
