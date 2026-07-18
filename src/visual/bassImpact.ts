@@ -207,6 +207,49 @@ export function sampleBassGridWave(
   return result;
 }
 
+export function sampleBassGridColorCrest(
+  distance: number,
+  gridSize: number,
+  ringProgress: number,
+  intensity: number,
+  profileOrTarget?: BassImpactProfile | BassGridWaveSample,
+  target?: BassGridWaveSample
+): BassGridWaveSample {
+  const profile = profileOrTarget && 'duration' in profileOrTarget
+    ? profileOrTarget
+    : undefined;
+  target = profile ? target : profileOrTarget as BassGridWaveSample | undefined;
+  const result = target ?? { lift: 0, primary: 0, secondary: 0, glow: 0 };
+  result.lift = 0;
+  result.primary = 0;
+  result.secondary = 0;
+  result.glow = 0;
+
+  if (!Number.isFinite(distance) || distance < 0 || !Number.isFinite(gridSize) || gridSize <= 0) {
+    return result;
+  }
+  const progress = clampFinite(ringProgress, 0, 1);
+  const strength = clampFinite(intensity, 0, 1);
+  if (strength <= 0) return result;
+
+  const radiusScale = profile?.radiusScale ?? 0.3;
+  const secondaryDelay = profile?.secondaryDelay ?? 0.09;
+  const colorBand = 1.6;
+  const primaryRadius = progress * gridSize * radiusScale;
+  const secondaryProgress = clampFinite((progress - secondaryDelay) / (1 - secondaryDelay), 0, 1);
+  const secondaryRadius = secondaryProgress * gridSize * radiusScale * 0.86;
+  result.primary = bandInfluence(distance, primaryRadius, colorBand) * strength;
+  result.secondary = secondaryProgress > 0
+    ? bandInfluence(distance, secondaryRadius, colorBand) * strength
+    : 0;
+  result.glow = clampFinite(
+    Math.max(result.primary, result.secondary * 0.84) * (0.55 + strength * 0.75),
+    0,
+    1
+  );
+  return result;
+}
+
 export function mixImpactMusicStrength(
   triggerBass: number,
   liveBass: number,

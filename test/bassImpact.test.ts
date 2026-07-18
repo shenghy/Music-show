@@ -11,6 +11,7 @@ import {
   readBassImpactWave,
   sampleEllipticalDistance,
   sampleImpactHeightVariation,
+  sampleBassGridColorCrest,
   sampleBassGridWave,
   sampleBassImpactEnvelope,
   selectBassImpactIndex,
@@ -191,6 +192,32 @@ describe('bass grid wave sampling', () => {
     expect(secondary.lift).toBeGreaterThan(0);
     expect(primary.glow).toBeGreaterThan(0.7);
     expect(sampleBassGridWave(45, 100, 0.5, 1).glow).toBe(0);
+  });
+
+  it('limits impact color to a two-to-four-column band around the crest', () => {
+    const crestRadius = 0.5 * 184 * 0.3;
+
+    expect(sampleBassGridColorCrest(crestRadius, 184, 0.5, 1).glow).toBeGreaterThan(0.9);
+    expect(sampleBassGridColorCrest(crestRadius - 1.5, 184, 0.5, 1).glow).toBeGreaterThan(0);
+    expect(sampleBassGridColorCrest(crestRadius + 1.5, 184, 0.5, 1).glow).toBeGreaterThan(0);
+    expect(sampleBassGridColorCrest(crestRadius - 1.7, 184, 0.5, 1).glow).toBe(0);
+    expect(sampleBassGridColorCrest(crestRadius + 1.7, 184, 0.5, 1).glow).toBe(0);
+  });
+
+  it('does not narrow the existing impact lift animation', () => {
+    const crestRadius = 0.5 * 184 * 0.3;
+    const outsideColorBand = crestRadius + 1.7;
+
+    expect(sampleBassGridColorCrest(outsideColorBand, 184, 0.5, 1).glow).toBe(0);
+    expect(sampleBassGridWave(outsideColorBand, 184, 0.5, 1).lift).toBeGreaterThan(0);
+  });
+
+  it('reuses and sanitizes the narrow color crest sample', () => {
+    const target = { lift: 4, primary: 4, secondary: 4, glow: 4 };
+    const result = sampleBassGridColorCrest(Number.NaN, 0, Infinity, Number.NaN, target);
+
+    expect(result).toBe(target);
+    expect(result).toEqual({ lift: 0, primary: 0, secondary: 0, glow: 0 });
   });
 
   it('leaves distant cells untouched and sanitizes invalid values', () => {
