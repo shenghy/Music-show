@@ -6,7 +6,9 @@ describe('visualizer settings boundaries', () => {
   it('uses the approved dark blue-purple impact gradient by default', () => {
     expect(defaultSettings).toMatchObject({
       impactColorStart: '#24105e',
-      impactColorEnd: '#6329b8'
+      impactColorEnd: '#6329b8',
+      pulseColorStart: '#4f7dff',
+      pulseColorEnd: '#9b5cff'
     });
   });
 
@@ -40,6 +42,8 @@ describe('visualizer settings boundaries', () => {
     expect(settings.reactorTheme).toBe(defaultSettings.reactorTheme);
     expect(settings.impactColorStart).toBe(defaultSettings.impactColorStart);
     expect(settings.impactColorEnd).toBe(defaultSettings.impactColorEnd);
+    expect(settings.pulseColorStart).toBe(defaultSettings.pulseColorStart);
+    expect(settings.pulseColorEnd).toBe(defaultSettings.pulseColorEnd);
   });
 
   it('accepts both persistent grid-only theme selections', () => {
@@ -64,6 +68,26 @@ describe('visualizer settings boundaries', () => {
     })).toMatchObject({
       impactColorStart: defaultSettings.impactColorStart,
       impactColorEnd: defaultSettings.impactColorEnd
+    });
+  });
+
+  it('normalizes valid pulse colors and independently rejects malformed values', () => {
+    expect(normalizeSettings({
+      ...defaultSettings,
+      pulseColorStart: '#45F0ff',
+      pulseColorEnd: '#9D4dFF'
+    })).toMatchObject({
+      pulseColorStart: '#45f0ff',
+      pulseColorEnd: '#9d4dff'
+    });
+
+    expect(normalizeSettings({
+      ...defaultSettings,
+      pulseColorStart: 'blue',
+      pulseColorEnd: '#123'
+    })).toMatchObject({
+      pulseColorStart: defaultSettings.pulseColorStart,
+      pulseColorEnd: defaultSettings.pulseColorEnd
     });
   });
 });

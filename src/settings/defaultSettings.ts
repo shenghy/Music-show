@@ -15,5 +15,7 @@ export const defaultSettings: AppSettings = {
   sparksEnabled: true,
   reactorTheme: 'auto',
   impactColorStart: '#24105e',
-  impactColorEnd: '#6329b8'
+  impactColorEnd: '#6329b8',
+  pulseColorStart: '#4f7dff',
+  pulseColorEnd: '#9b5cff'
 };

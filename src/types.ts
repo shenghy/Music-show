@@ -49,4 +49,6 @@ export interface AppSettings {
   reactorTheme: ReactorThemeSelection;
   impactColorStart: string;
   impactColorEnd: string;
+  pulseColorStart: string;
+  pulseColorEnd: string;
 }

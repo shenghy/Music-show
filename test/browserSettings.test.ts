@@ -26,14 +26,18 @@ describe('browser settings persistence', () => {
       terrainHeight: 1.45,
       reactorTheme: 'abyss',
       impactColorStart: '#123456',
-      impactColorEnd: '#abcdef'
+      impactColorEnd: '#abcdef',
+      pulseColorStart: '#010203',
+      pulseColorEnd: '#a1b2c3'
     });
 
     expect(loadBrowserSettings(storage)).toMatchObject({
       terrainHeight: 1.45,
       reactorTheme: 'abyss',
       impactColorStart: '#123456',
-      impactColorEnd: '#abcdef'
+      impactColorEnd: '#abcdef',
+      pulseColorStart: '#010203',
+      pulseColorEnd: '#a1b2c3'
     });
   });
 });

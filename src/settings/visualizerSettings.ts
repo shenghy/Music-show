@@ -24,7 +24,9 @@ export function normalizeSettings(value: Partial<AppSettings> | null | undefined
     sparksEnabled: booleanOr(source.sparksEnabled, defaultSettings.sparksEnabled),
     reactorTheme: memberOr(source.reactorTheme, reactorThemes, defaultSettings.reactorTheme),
     impactColorStart: hexColorOr(source.impactColorStart, defaultSettings.impactColorStart),
-    impactColorEnd: hexColorOr(source.impactColorEnd, defaultSettings.impactColorEnd)
+    impactColorEnd: hexColorOr(source.impactColorEnd, defaultSettings.impactColorEnd),
+    pulseColorStart: hexColorOr(source.pulseColorStart, defaultSettings.pulseColorStart),
+    pulseColorEnd: hexColorOr(source.pulseColorEnd, defaultSettings.pulseColorEnd)
   };
 }
 
