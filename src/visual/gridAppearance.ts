@@ -1,6 +1,14 @@
-export const GRID_COLUMN_WIDTH_SCALE = 0.62;
+export const GRID_COLUMN_WIDTH_SCALE = 0.9;
 export const GRID_BASE_HEIGHT = 1;
 export const GRID_MAX_HEIGHT = 12;
+
+export const GLASS_APPEARANCE = Object.freeze({
+  opacity: 0.86,
+  fresnelStrength: 0.72,
+  topGlow: 0.58,
+  iridescenceStrength: 0.68,
+  flowSpeed: 0.22
+});
 
 export function sampleGridGradientPhase(
   u: number,

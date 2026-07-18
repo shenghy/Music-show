@@ -55,7 +55,7 @@ describe('planet horizon camera rig', () => {
   });
 
   it('uses taller and thinner bounded columns', () => {
-    expect(getGridColumnProportions()).toEqual({ widthScale: 0.62, baseHeight: 1, maxHeight: 12 });
+    expect(getGridColumnProportions()).toEqual({ widthScale: 0.9, baseHeight: 1, maxHeight: 12 });
   });
 
   it('keeps every idle column on one uniform breathing baseline', () => {
@@ -81,13 +81,13 @@ describe('planet horizon camera rig', () => {
   });
 
   it('uses a dense column field at every quality level', () => {
-    const expected = { low: 68, medium: 102, high: 136 } as const;
-    const previous = { low: 48, medium: 72, high: 96 } as const;
+    const expected = { low: 92, medium: 138, high: 184 } as const;
+    const previous = { low: 68, medium: 102, high: 136 } as const;
 
     for (const density of ['low', 'medium', 'high'] as const) {
       const size = getGridSizeForDensity(density);
       expect(size).toBe(expected[density]);
-      expect((size * size) / (previous[density] * previous[density])).toBeCloseTo(2, 1);
+      expect((size * size) / (previous[density] * previous[density])).toBeCloseTo(1.82, 1);
     }
   });
 

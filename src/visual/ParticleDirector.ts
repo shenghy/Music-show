@@ -75,9 +75,9 @@ type GradientTerrainUniforms = {
 };
 
 const GRID_SIZES: Record<GridDensity, number> = {
-  low: 68,
-  medium: 102,
-  high: 136
+  low: 92,
+  medium: 138,
+  high: 184
 };
 
 const MAX_SPARKS = 360;
