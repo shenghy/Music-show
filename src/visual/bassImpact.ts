@@ -8,6 +8,21 @@ export type BassImpactProfile = {
   secondaryDelay: number;
 };
 
+export const BASS_IMPACT_MAX_WAVES = 4;
+export const BASS_IMPACT_WAVE_STRIDE = 9;
+
+export type BassImpactWave = {
+  axisX: number;
+  axisY: number;
+  rotation: number;
+  offsetX: number;
+  offsetY: number;
+  delay: number;
+  radiusScale: number;
+  bandScale: number;
+  heightSeed: number;
+};
+
 export type BassImpactRegion = {
   minU: number;
   maxU: number;
@@ -216,6 +231,66 @@ export function createBassImpactProfile(seed: number, beatInterval: number): Bas
     bandScale: 0.85 + seeded(2, safeSeed) * 0.4,
     secondaryDelay: 0.06 + seeded(3, safeSeed) * 0.08
   };
+}
+
+export function writeBassImpactWaves(
+  seed: number,
+  beatInterval: number,
+  target: Float32Array,
+  targetOffset = 0
+): number {
+  const safeSeed = Number.isFinite(seed) ? seed : 0;
+  const safeInterval = clampFinite(beatInterval, 0.18, 1.6);
+  const waveCount = 1 + Math.floor(seeded(safeSeed, 71) * BASS_IMPACT_MAX_WAVES);
+
+  for (let waveIndex = 0; waveIndex < waveCount; waveIndex += 1) {
+    const offset = targetOffset + waveIndex * BASS_IMPACT_WAVE_STRIDE;
+    const ratio = 1.15 + seeded(waveIndex, safeSeed + 11) * 0.7;
+    const wideAlongX = seeded(waveIndex, safeSeed + 13) >= 0.5;
+    target[offset] = wideAlongX ? ratio : 1;
+    target[offset + 1] = wideAlongX ? 1 : ratio;
+    target[offset + 2] = seeded(waveIndex, safeSeed + 17) * Math.PI * 2;
+    target[offset + 3] = (seeded(waveIndex, safeSeed + 19) * 2 - 1) * 0.04;
+    target[offset + 4] = (seeded(waveIndex, safeSeed + 23) * 2 - 1) * 0.04;
+    target[offset + 5] = waveIndex === 0
+      ? 0
+      : waveIndex * safeInterval * (0.94 + seeded(waveIndex, safeSeed + 29) * 0.12);
+    target[offset + 6] = 0.18 + seeded(waveIndex, safeSeed + 31) * 0.16;
+    target[offset + 7] = 0.85 + seeded(waveIndex, safeSeed + 37) * 0.4;
+    target[offset + 8] = safeSeed + seeded(waveIndex, safeSeed + 41) * 997;
+  }
+
+  return waveCount;
+}
+
+export function readBassImpactWave(
+  source: Float32Array,
+  waveIndex: number,
+  sourceOffset = 0,
+  target?: BassImpactWave
+): BassImpactWave {
+  const offset = sourceOffset + waveIndex * BASS_IMPACT_WAVE_STRIDE;
+  const result = target ?? {
+    axisX: 1,
+    axisY: 1,
+    rotation: 0,
+    offsetX: 0,
+    offsetY: 0,
+    delay: 0,
+    radiusScale: 0.3,
+    bandScale: 1,
+    heightSeed: 0
+  };
+  result.axisX = source[offset];
+  result.axisY = source[offset + 1];
+  result.rotation = source[offset + 2];
+  result.offsetX = source[offset + 3];
+  result.offsetY = source[offset + 4];
+  result.delay = source[offset + 5];
+  result.radiusScale = source[offset + 6];
+  result.bandScale = source[offset + 7];
+  result.heightSeed = source[offset + 8];
+  return result;
 }
 
 export function selectBassImpactIndex(

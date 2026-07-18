@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BASS_IMPACT_MAX_WAVES,
+  BASS_IMPACT_WAVE_STRIDE,
   advanceBassImpact,
   createBassImpactProfile,
   mixImpactMusicStrength,
   createBassImpactState,
+  readBassImpactWave,
   sampleBassGridWave,
   sampleBassImpactEnvelope,
   selectBassImpactIndex,
-  selectBassImpactPalette
+  selectBassImpactPalette,
+  writeBassImpactWaves
 } from '../src/visual/bassImpact';
 
 describe('bass impact gate', () => {
@@ -46,6 +50,39 @@ describe('bass impact gate', () => {
 });
 
 describe('bass impact animation', () => {
+  it('writes deterministic beat-spaced elliptical waves into a fixed buffer', () => {
+    expect(BASS_IMPACT_MAX_WAVES).toBe(4);
+    expect(BASS_IMPACT_WAVE_STRIDE).toBe(9);
+
+    const first = new Float32Array(BASS_IMPACT_MAX_WAVES * BASS_IMPACT_WAVE_STRIDE);
+    const repeated = new Float32Array(first.length);
+    const count = writeBassImpactWaves(31, 0.5, first);
+
+    expect(count).toBeGreaterThanOrEqual(1);
+    expect(count).toBeLessThanOrEqual(4);
+    expect(writeBassImpactWaves(31, 0.5, repeated)).toBe(count);
+    expect(Array.from(repeated)).toEqual(Array.from(first));
+    expect(readBassImpactWave(first, 0).delay).toBe(0);
+
+    for (let index = 0; index < count; index += 1) {
+      const wave = readBassImpactWave(first, index);
+      expect(Math.max(wave.axisX, wave.axisY) / Math.min(wave.axisX, wave.axisY))
+        .toBeGreaterThanOrEqual(1.15);
+      expect(Math.max(wave.axisX, wave.axisY) / Math.min(wave.axisX, wave.axisY))
+        .toBeLessThanOrEqual(1.85);
+      expect(wave.rotation).toBeGreaterThanOrEqual(0);
+      expect(wave.rotation).toBeLessThan(Math.PI * 2);
+      expect(Math.abs(wave.offsetX)).toBeLessThanOrEqual(0.04);
+      expect(Math.abs(wave.offsetY)).toBeLessThanOrEqual(0.04);
+      expect(wave.radiusScale).toBeGreaterThan(0);
+      expect(wave.bandScale).toBeGreaterThan(0);
+      expect(Number.isFinite(wave.heightSeed)).toBe(true);
+      if (index > 0) {
+        expect(wave.delay).toBeGreaterThan(readBassImpactWave(first, index - 1).delay);
+      }
+    }
+  });
+
   it('creates deterministic varied profiles whose duration follows tempo', () => {
     const fast = createBassImpactProfile(3, 0.32);
     const repeated = createBassImpactProfile(3, 0.32);
