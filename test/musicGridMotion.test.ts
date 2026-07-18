@@ -57,6 +57,16 @@ describe('stable local grid motion', () => {
     expect(target[24]).toBe(0);
   });
 
+  it('ignores inaudible baseline motion instead of spreading every cell', () => {
+    const source = new Float32Array(9 * 9);
+    const target = new Float32Array(9 * 9);
+    source[40] = 0.005;
+
+    writeLocalPulseNeighborhood(source, 9, 2, target);
+
+    expect(target.every((value) => value === 0)).toBe(true);
+  });
+
   it('is deterministic and varies across cells', () => {
     const a = createGridMotionSeed(4);
     const b = createGridMotionSeed(5);

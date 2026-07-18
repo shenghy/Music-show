@@ -66,7 +66,7 @@ export function writeLocalPulseNeighborhood(
   const count = Math.min(source.length, target.length, gridSize * gridSize);
   for (let index = 0; index < count; index += 1) {
     const pulse = clampFinite(source[index], 0, 1);
-    if (pulse <= 0) {
+    if (pulse <= 0.01) {
       continue;
     }
     const row = Math.floor(index / gridSize);
