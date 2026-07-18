@@ -3,10 +3,23 @@ import { describe, expect, it } from 'vitest';
 import { InsightPanel } from '../src/components/InsightPanel';
 import { defaultSettings } from '../src/settings/defaultSettings';
 
+const presetProps = {
+  presets: [],
+  selectedPresetId: null,
+  presetModified: false,
+  presetMessage: null,
+  onSelectPreset: () => undefined,
+  onSavePresetAs: () => undefined,
+  onOverwritePreset: () => undefined,
+  onRenamePreset: () => undefined,
+  onDeletePreset: () => undefined
+};
+
 describe('sound terrain console', () => {
   it('renders selectable black and tech-green grid themes', () => {
     const html = renderToStaticMarkup(
       <InsightPanel
+        {...presetProps}
         insight={{
           title: '', artist: '', lyrics: '', summary: '', theme: 'abstract', confidence: 0, source: 'fallback'
         }}
@@ -19,12 +32,14 @@ describe('sound terrain console', () => {
     expect(html).toContain('palette-black selected');
     expect(html).toContain('>黑色</button>');
     expect(html).toContain('palette-techGreen');
+    expect(html).toContain('aria-label="视觉预设管理"');
     expect(html).toContain('>科技绿</button>');
   });
 
   it('renders persistent center and edge impact color controls', () => {
     const html = renderToStaticMarkup(
       <InsightPanel
+        {...presetProps}
         insight={{
           title: '',
           artist: '',
@@ -53,6 +68,7 @@ describe('sound terrain console', () => {
   it('renders persistent ordinary pulse gradient color controls', () => {
     const html = renderToStaticMarkup(
       <InsightPanel
+        {...presetProps}
         insight={{
           title: '', artist: '', lyrics: '', summary: '', theme: 'abstract', confidence: 0, source: 'fallback'
         }}

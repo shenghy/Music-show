@@ -11,12 +11,23 @@ import {
 } from 'lucide-react';
 import type { ReactElement } from 'react';
 import type { AppSettings, ReactorThemeSelection, SongInsight, VisualTheme } from '../types';
+import type { VisualPreset } from '../settings/visualPresets';
+import { PresetControls } from './PresetControls';
 
 type InsightPanelProps = {
   insight: SongInsight;
   settings: AppSettings;
   onSettingsChange: (settings: Partial<AppSettings>) => void;
   onResetSettings: () => void;
+  presets: VisualPreset[];
+  selectedPresetId: string | null;
+  presetModified: boolean;
+  presetMessage: string | null;
+  onSelectPreset: (id: string | null) => void;
+  onSavePresetAs: () => void;
+  onOverwritePreset: () => void;
+  onRenamePreset: () => void;
+  onDeletePreset: () => void;
 };
 
 const semanticThemes: VisualTheme[] = ['abstract', 'sea', 'love_duet', 'landscape', 'city'];
@@ -28,7 +39,16 @@ export function InsightPanel({
   insight,
   settings,
   onSettingsChange,
-  onResetSettings
+  onResetSettings,
+  presets,
+  selectedPresetId,
+  presetModified,
+  presetMessage,
+  onSelectPreset,
+  onSavePresetAs,
+  onOverwritePreset,
+  onRenamePreset,
+  onDeletePreset
 }: InsightPanelProps): ReactElement {
   return (
     <aside className="insight-panel">
@@ -46,6 +66,18 @@ export function InsightPanel({
         <small>{sourceLabel(insight.source)}</small>
       </div>
       <p className="summary-text">{insight.summary}</p>
+
+      <PresetControls
+        message={presetMessage}
+        modified={presetModified}
+        presets={presets}
+        selectedPresetId={selectedPresetId}
+        onDelete={onDeletePreset}
+        onOverwrite={onOverwritePreset}
+        onRename={onRenamePreset}
+        onSaveAs={onSavePresetAs}
+        onSelect={onSelectPreset}
+      />
 
       <div className="settings-scroll">
         <ControlRange
