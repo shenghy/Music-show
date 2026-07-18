@@ -9,6 +9,7 @@ import {
   getNightStageRenderConfig,
   getPlanetSceneGeometry,
   getPixelRatioCap,
+  getPulseLightRenderConfig,
   getTrebleHaloCapacity,
   getStageDustCapacity,
   getStageLightCount,
@@ -68,6 +69,14 @@ describe('planet horizon camera rig', () => {
       impactEmissive: 1.3,
       impactBloom: 0.28,
       localStretch: 4.5
+    });
+  });
+
+  it('reuses bounded GPU resources for local pulse lights', () => {
+    expect(getPulseLightRenderConfig()).toEqual({
+      instanceAttributes: 2,
+      maxTopGlows: 24,
+      perFrameObjectCreation: 0
     });
   });
 
