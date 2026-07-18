@@ -57,6 +57,7 @@ import {
   IMPACT_TINT_RESPONSE,
   selectImpactTintColor
 } from './impactTint';
+import { advanceImpactTrailStrength } from './impactColorTrail';
 import { dampTerrainValue, type TerrainSample } from './reactorTerrain';
 import { mixThemeGradient, REACTOR_THEMES, resolveReactorTheme } from './reactorThemes';
 import {
@@ -204,6 +205,9 @@ export function getGlassGridRenderConfig() {
     impactTintSurfaceStage: 'afterBaseColor',
     innerImpactTint: true,
     baseInstanceColorPreserved: true,
+    impactColorLifetime: 'untilColumnSettles',
+    retainedImpactTint: true,
+    perFrameTrailAllocations: 0,
     widthScale: GRID_COLUMN_WIDTH_SCALE,
     ...GLASS_APPEARANCE,
     ...VISUAL_RESPONSE
@@ -467,6 +471,7 @@ export class ParticleDirector {
   private bassImpactPrimary = new Float32Array();
   private bassImpactSecondary = new Float32Array();
   private impactGlow = new Float32Array();
+  private impactTrailGlow = new Float32Array();
   private impactTint = new Float32Array();
   private pulseGlow = new Float32Array();
   private pulseHue = new Float32Array();
@@ -662,11 +667,14 @@ export class ParticleDirector {
       this.sampleInput.normal = frame.normal;
       this.sampleInput.precomputedHotspotDistance = frame.hotspotDistance;
       mapSphericalTerrainSample(this.sampleInput, this.sample);
-      const targetHeight = Math.min(GRID_MAX_HEIGHT, getUniformGridBaseHeight(elapsedTime)
+      const baseTargetHeight = Math.min(GRID_MAX_HEIGHT, getUniformGridBaseHeight(elapsedTime)
         + this.drumheadWeights[index] * bassStrength * 3.2 * this.settings.terrainHeight
         + this.localPulseNeighborhood[index] * VISUAL_RESPONSE.localStretch * this.settings.terrainHeight
-        + this.treblePeakLift[index]
-        + this.bassImpactLift[index] * 5.8 * this.settings.terrainHeight);
+        + this.treblePeakLift[index]);
+      const targetHeight = Math.min(
+        GRID_MAX_HEIGHT,
+        baseTargetHeight + this.bassImpactLift[index] * 5.8 * this.settings.terrainHeight
+      );
       const height = dampTerrainValue(this.heights[index] ?? 0.24, targetHeight, delta);
       this.heights[index] = height;
       this.sparkleWeights[index] = clampFinite(
@@ -702,18 +710,26 @@ export class ParticleDirector {
         this.bassImpactSecondaryColors[index],
         secondaryImpact
       );
+      const retainedImpactGlow = advanceImpactTrailStrength(
+        this.impactTrailGlow[index],
+        this.impactGlow[index],
+        Math.max(0, height - baseTargetHeight),
+        delta
+      );
+      this.impactTrailGlow[index] = retainedImpactGlow;
+      this.impactGlow[index] = retainedImpactGlow;
       const tintOffset = index * 3;
       if (impactTint !== 0) {
         this.impactTintColor.setHex(impactTint);
         this.impactTint[tintOffset] = this.impactTintColor.r;
         this.impactTint[tintOffset + 1] = this.impactTintColor.g;
         this.impactTint[tintOffset + 2] = this.impactTintColor.b;
-      } else {
+      } else if (retainedImpactGlow === 0) {
         this.impactTint[tintOffset] = 0;
         this.impactTint[tintOffset + 1] = 0;
         this.impactTint[tintOffset + 2] = 0;
       }
-      maxImpactGlow = Math.max(maxImpactGlow, this.impactGlow[index]);
+      maxImpactGlow = Math.max(maxImpactGlow, retainedImpactGlow);
       this.terrain.setColorAt(index, this.color);
       if (
         this.localPulseSource[index] > 0.38
@@ -852,6 +868,7 @@ export class ParticleDirector {
     this.bassImpactPrimary = new Float32Array(count);
     this.bassImpactSecondary = new Float32Array(count);
     this.impactGlow = new Float32Array(count);
+    this.impactTrailGlow = new Float32Array(count);
     this.impactTint = new Float32Array(count * 3);
     this.pulseGlow = new Float32Array(count);
     this.pulseHue = new Float32Array(count);
@@ -1307,6 +1324,7 @@ export class ParticleDirector {
     this.bassImpactPrimary.fill(0);
     this.bassImpactSecondary.fill(0);
     this.impactGlow.fill(0);
+    this.impactTrailGlow.fill(0);
     this.impactTint.fill(0);
     this.bassImpactPrimaryColors.fill(0);
     this.bassImpactSecondaryColors.fill(0);

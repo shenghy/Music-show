@@ -93,6 +93,9 @@ describe('planet horizon camera rig', () => {
       impactTintSurfaceStage: 'afterBaseColor',
       innerImpactTint: true,
       baseInstanceColorPreserved: true,
+      impactColorLifetime: 'untilColumnSettles',
+      retainedImpactTint: true,
+      perFrameTrailAllocations: 0,
       widthScale: 0.9
     });
     expect(getGlassGridRenderConfig()).not.toHaveProperty('stageLights');
