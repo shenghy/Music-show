@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   getBassImpactCapacity,
+  getBassImpactBeamColorConfig,
   getBassImpactWaveCapacity,
   getFireworkParticleCapacity,
   getGlassGridRenderConfig,
@@ -19,6 +20,7 @@ import {
   lowerGridDensity,
   writeSparkLaunch
 } from '../src/visual/ParticleDirector';
+import { BASS_IMPACT_BEAM_CORE } from '../src/visual/bassImpact';
 import { createSphereFrames } from '../src/visual/sphericalTerrain';
 import type { AudioFeatures } from '../src/types';
 
@@ -50,6 +52,13 @@ describe('planet horizon camera rig', () => {
   it('uses a fixed bass impact pool for overlapping strikes', () => {
     expect(getBassImpactCapacity()).toBe(6);
     expect(getBassImpactWaveCapacity()).toEqual({ slots: 6, wavesPerSlot: 4, stride: 9 });
+  });
+
+  it('uses an amethyst beam core without white light mixing', () => {
+    expect(getBassImpactBeamColorConfig()).toEqual({
+      core: BASS_IMPACT_BEAM_CORE,
+      usesWhiteCore: false
+    });
   });
 
   it('uses five invisible grid lights without cone meshes', () => {

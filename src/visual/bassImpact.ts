@@ -10,6 +10,7 @@ export type BassImpactProfile = {
 
 export const BASS_IMPACT_MAX_WAVES = 4;
 export const BASS_IMPACT_WAVE_STRIDE = 9;
+export const BASS_IMPACT_BEAM_CORE = 0x6b2bc0;
 
 export type BassImpactWave = {
   axisX: number;
@@ -65,10 +66,10 @@ export type BassGridWaveSample = {
 };
 
 const IMPACT_PALETTES: readonly BassImpactPalette[] = [
-  { start: 0x46c8ff, end: 0x8068ff, ring: 0x9b8cff },
-  { start: 0x31d7f2, end: 0x6252e8, ring: 0x6f91ff },
-  { start: 0x78cfff, end: 0x956fe8, ring: 0xa09bff },
-  { start: 0x9a78e8, end: 0x294ba8, ring: 0x779cff }
+  { start: 0x24105e, end: 0x6329b8, ring: 0x4a24a8 },
+  { start: 0x171052, end: 0x5528bd, ring: 0x7131c6 },
+  { start: 0x25146f, end: 0x7a31c4, ring: 0x5c2bb8 },
+  { start: 0x10175c, end: 0x4b2aae, ring: 0x8534c7 }
 ];
 
 const THEME_PALETTE_OFFSETS: Record<ReactorTheme, number> = {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BASS_IMPACT_BEAM_CORE,
   BASS_IMPACT_MAX_WAVES,
   BASS_IMPACT_WAVE_STRIDE,
   advanceBassImpact,
@@ -211,17 +212,24 @@ describe('bass grid wave sampling', () => {
 });
 
 describe('bass impact art direction', () => {
-  it('uses cool blue-purple colors without near-white impact flashes', () => {
-    for (let pulse = 1; pulse <= 12; pulse += 1) {
-      const palette = selectBassImpactPalette('abyss', pulse);
-      for (const color of [palette.start, palette.end, palette.ring]) {
-        const red = color >> 16 & 0xff;
-        const green = color >> 8 & 0xff;
-        const blue = color & 0xff;
-        expect(Math.min(red, green, blue)).toBeLessThan(245);
-        expect(blue).toBeGreaterThan(red);
+  it('keeps every impact color dark amethyst without a near-white channel mix', () => {
+    const isDarkAmethyst = (color: number) => {
+      const red = color >> 16 & 0xff;
+      const green = color >> 8 & 0xff;
+      const blue = color & 0xff;
+      return blue > red
+        && blue > green
+        && Math.max(red, green, blue) < 210
+        && Math.max(red, green, blue) - Math.min(red, green, blue) > 45;
+    };
+
+    for (const theme of ['violet', 'abyss', 'magma'] as const) {
+      for (let pulse = 1; pulse <= 12; pulse += 1) {
+        const palette = selectBassImpactPalette(theme, pulse);
+        expect([palette.start, palette.end, palette.ring].every(isDarkAmethyst)).toBe(true);
       }
     }
+    expect(isDarkAmethyst(BASS_IMPACT_BEAM_CORE)).toBe(true);
   });
 
   it('returns deterministic two-color gradients and rotates pairs across pulses', () => {

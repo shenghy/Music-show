@@ -9,6 +9,7 @@ import {
   type FireworkParticleSample
 } from './fireworkParticles';
 import {
+  BASS_IMPACT_BEAM_CORE,
   BASS_IMPACT_MAX_WAVES,
   BASS_IMPACT_WAVE_STRIDE,
   createBassImpactProfile,
@@ -147,6 +148,10 @@ export function getTopLightConfig(): { color: number; intensity: number } {
 
 export function getBassImpactCapacity(): number {
   return MAX_BASS_IMPACTS;
+}
+
+export function getBassImpactBeamColorConfig() {
+  return { core: BASS_IMPACT_BEAM_CORE, usesWhiteCore: false } as const;
 }
 
 export function getBassImpactWaveCapacity() {
@@ -1955,6 +1960,7 @@ function createBassBeamMaterial(): THREE.ShaderMaterial {
     uniforms: {
       startColor: { value: new THREE.Color(0x35d8ff) },
       endColor: { value: new THREE.Color(0x8b3dff) },
+      coreColor: { value: new THREE.Color(BASS_IMPACT_BEAM_CORE) },
       opacity: { value: 0 }
     },
     vertexShader: `
@@ -1967,13 +1973,14 @@ function createBassBeamMaterial(): THREE.ShaderMaterial {
     fragmentShader: `
       uniform vec3 startColor;
       uniform vec3 endColor;
+      uniform vec3 coreColor;
       uniform float opacity;
       varying vec2 vUv;
       void main() {
         float edge = smoothstep(0.0, 0.16, vUv.y) * (1.0 - smoothstep(0.78, 1.0, vUv.y));
         float core = pow(max(0.0, sin(vUv.x * 3.14159265)), 14.0);
         vec3 gradient = mix(endColor, startColor, vUv.y);
-        vec3 color = mix(gradient, vec3(1.0), core * 0.82);
+        vec3 color = mix(gradient, coreColor, core * 0.82);
         gl_FragColor = vec4(color, opacity * edge * (0.52 + core * 0.48));
       }
     `
