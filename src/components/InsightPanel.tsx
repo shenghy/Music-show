@@ -122,6 +122,17 @@ export function InsightPanel({
           onChange={(onlineSearch) => onSettingsChange({ onlineSearch })}
         />
 
+        <ColorControl
+          label="冲击中心颜色"
+          value={settings.impactColorStart}
+          onChange={(impactColorStart) => onSettingsChange({ impactColorStart })}
+        />
+        <ColorControl
+          label="扩散边缘颜色"
+          value={settings.impactColorEnd}
+          onChange={(impactColorEnd) => onSettingsChange({ impactColorEnd })}
+        />
+
         <div className="palette-grid" aria-label="反应堆色彩主题">
           {reactorThemes.map((theme) => (
             <button
@@ -156,6 +167,30 @@ export function InsightPanel({
         <RotateCcw size={15} />恢复默认值
       </button>
     </aside>
+  );
+}
+
+function ColorControl({
+  label,
+  value,
+  onChange
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}): ReactElement {
+  return (
+    <div className="control-section compact-control">
+      <label>
+        <span>{label}</span>
+        <input
+          aria-label={label}
+          type="color"
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      </label>
+    </div>
   );
 }
 
