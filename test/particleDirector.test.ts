@@ -6,6 +6,7 @@ import {
   getGridSizeForDensity,
   getGridColumnProportions,
   getHorizonCameraRig,
+  getNightStageRenderConfig,
   getPlanetSceneGeometry,
   getPixelRatioCap,
   getTrebleHaloCapacity,
@@ -62,6 +63,20 @@ describe('planet horizon camera rig', () => {
       impactRingMeshes: 0,
       stageLights: 7,
       widthScale: 0.9
+    });
+    expect(getGlassGridRenderConfig()).toMatchObject({
+      impactEmissive: 1.3,
+      impactBloom: 0.28,
+      localStretch: 4.5
+    });
+  });
+
+  it('uses one star draw call and five invisible moonlights', () => {
+    expect(getNightStageRenderConfig()).toEqual({
+      starPoints: 900,
+      starDrawCalls: 1,
+      moonlights: 5,
+      visibleLightCones: 0
     });
   });
 

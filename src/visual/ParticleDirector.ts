@@ -28,15 +28,21 @@ import {
   STAGE_DUST_CAPACITY,
   STAGE_LIGHT_COUNT,
   STAGE_LIGHT_STRIDE,
+  MOONLIGHT_COLORS,
+  MOONLIGHT_COUNT,
   createStageDustSeed,
+  sampleMoonlightIntensity,
   writeStageLightRig
 } from './stageDust';
 import {
   GRID_BASE_HEIGHT,
   GRID_COLUMN_WIDTH_SCALE,
   GRID_MAX_HEIGHT,
-  GLASS_APPEARANCE
+  GLASS_APPEARANCE,
+  VISUAL_RESPONSE,
+  sampleInteriorTransmission
 } from './gridAppearance';
+import { NIGHT_SKY_CAPACITY, createNightStarSeed } from './nightSky';
 import { dampTerrainValue, type TerrainSample } from './reactorTerrain';
 import { mixThemeGradient, REACTOR_THEMES, resolveReactorTheme } from './reactorThemes';
 import {
@@ -78,6 +84,8 @@ type GradientTerrainUniforms = {
   fresnelStrength: { value: number };
   iridescenceStrength: { value: number };
   flowSpeed: { value: number };
+  interiorLight: { value: number };
+  coreColor: { value: THREE.Color };
 };
 
 const GRID_SIZES: Record<GridDensity, number> = {
@@ -146,7 +154,17 @@ export function getGlassGridRenderConfig() {
     impactRingMeshes: 0,
     stageLights: STAGE_LIGHT_COUNT,
     widthScale: GRID_COLUMN_WIDTH_SCALE,
-    ...GLASS_APPEARANCE
+    ...GLASS_APPEARANCE,
+    ...VISUAL_RESPONSE
+  };
+}
+
+export function getNightStageRenderConfig() {
+  return {
+    starPoints: NIGHT_SKY_CAPACITY,
+    starDrawCalls: 1,
+    moonlights: MOONLIGHT_COUNT,
+    visibleLightCones: 0
   };
 }
 
@@ -229,6 +247,14 @@ export class ParticleDirector {
     TOP_LIGHT_CONFIG.intensity
   );
   private readonly topLightTarget = new THREE.Object3D();
+  private readonly moonlights = Array.from(
+    { length: MOONLIGHT_COUNT },
+    (_, index) => new THREE.SpotLight(MOONLIGHT_COLORS[index], 0, 95, 0.24, 0.76, 1.5)
+  );
+  private readonly moonlightTargets = Array.from(
+    { length: MOONLIGHT_COUNT },
+    () => new THREE.Object3D()
+  );
   private readonly planetGroup = new THREE.Group();
   private readonly planetCore: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
   private readonly atmosphere: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
@@ -276,6 +302,7 @@ export class ParticleDirector {
   private readonly sparks: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>;
   private readonly fireworkParticles: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>;
   private readonly stageDust: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  private readonly nightSky: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private readonly stageLightRig = new Float32Array(STAGE_LIGHT_COUNT * STAGE_LIGHT_STRIDE);
   private readonly trebleHalos: THREE.InstancedMesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
   private readonly sparkPositions = new Float32Array(MAX_SPARKS * 3);
@@ -406,6 +433,11 @@ export class ParticleDirector {
     this.topLight.position.set(-18, 54, 24);
     this.topLightTarget.position.set(0, 0, -8);
     this.topLight.target = this.topLightTarget;
+    for (let index = 0; index < MOONLIGHT_COUNT; index += 1) {
+      this.moonlights[index].target = this.moonlightTargets[index];
+      this.moonlights[index].castShadow = false;
+      this.scene.add(this.moonlights[index], this.moonlightTargets[index]);
+    }
 
     this.planetCore = new THREE.Mesh(
       createCurvedPatchGeometry(
@@ -444,6 +476,7 @@ export class ParticleDirector {
     this.sparks = this.createSparks();
     this.fireworkParticles = this.createFireworkParticles();
     this.stageDust = this.createStageDust();
+    this.nightSky = this.createNightSky();
     this.trebleHalos = this.createTrebleHalos();
     this.bassImpactBeamGeometry = new THREE.CylinderGeometry(1, 1, 1, 12, 1, true);
     this.bassImpactBeams = this.createBassImpactBeams();
@@ -455,7 +488,7 @@ export class ParticleDirector {
       ...this.bassImpactBeams,
       ...this.bassImpactLights
     );
-    this.scene.add(this.stageDust);
+    this.scene.add(this.nightSky, this.stageDust);
     this.rebuildTerrain(this.effectiveDensity);
     this.applyTheme(this.currentTheme);
 
@@ -536,7 +569,7 @@ export class ParticleDirector {
       mapSphericalTerrainSample(this.sampleInput, this.sample);
       const targetHeight = Math.min(GRID_MAX_HEIGHT, getUniformGridBaseHeight(elapsedTime)
         + this.drumheadWeights[index] * bassStrength * 3.2 * this.settings.terrainHeight
-        + this.localPulseNeighborhood[index] * 2.2 * this.settings.terrainHeight
+        + this.localPulseNeighborhood[index] * VISUAL_RESPONSE.localStretch * this.settings.terrainHeight
         + this.treblePeakLift[index]
         + this.bassImpactLift[index] * 5.8 * this.settings.terrainHeight);
       const height = dampTerrainValue(this.heights[index] ?? 0.24, targetHeight, delta);
@@ -596,6 +629,10 @@ export class ParticleDirector {
     const gradientUniforms = this.terrain.material.userData.gradientUniforms as GradientTerrainUniforms;
     gradientUniforms.time.value = elapsedTime;
     gradientUniforms.tempo.value = 0.25 + features.beatPulse * 0.75;
+    const interiorLight = sampleInteriorTransmission(features.bassEnergy, features.volume);
+    gradientUniforms.interiorLight.value = interiorLight;
+    this.nightSky.material.uniforms.time.value = elapsedTime;
+    this.nightSky.material.uniforms.treble.value = clampFinite(features.trebleEnergy, 0, 1);
 
     const rig = getHorizonCameraRig(this.settings.cameraRotation, features, elapsedTime);
     this.camera.position.set(
@@ -604,8 +641,9 @@ export class ParticleDirector {
       Math.cos(rig.azimuth) * rig.radius
     );
     this.camera.lookAt(0, rig.lookAtY, 0);
-    this.coreLight.intensity = 9 + features.bassEnergy * 24 + features.beatPulse * 11;
-    this.coreLight.position.y = 18 + features.bassEnergy * 13;
+    this.coreLight.intensity = 7 + interiorLight * 18 + features.beatPulse * 4;
+    this.coreLight.position.y = 11 + features.bassEnergy * 8;
+    this.planetCore.material.emissiveIntensity = 0.38 + interiorLight * 0.55;
     this.rimLight.intensity = 2.4 + features.midEnergy * 4.2 + features.beatPulse * 1.8;
     this.rimLight.position.x = Math.sin(elapsedTime * (0.16 + features.beatPulse * 0.24)) * 38;
     this.topLight.intensity = 3.4 + features.volume * 5.2 + features.trebleEnergy * 2.4;
@@ -616,7 +654,7 @@ export class ParticleDirector {
       REACTOR_THEMES[this.currentTheme].bloom
         + features.trebleEnergy * 0.3
         + bassImpactFlash * 0.48
-        + maxImpactGlow * 0.62
+        + maxImpactGlow * VISUAL_RESPONSE.impactBloom
     );
     this.composer.render();
     this.updateAdaptiveQuality(performance.now() - frameStart);
@@ -641,6 +679,8 @@ export class ParticleDirector {
     this.fireworkParticles.material.dispose();
     this.stageDust.geometry.dispose();
     this.stageDust.material.dispose();
+    this.nightSky.geometry.dispose();
+    this.nightSky.material.dispose();
     this.trebleHalos.geometry.dispose();
     this.trebleHalos.material.dispose();
     this.bassImpactBeamGeometry.dispose();
@@ -732,6 +772,75 @@ export class ParticleDirector {
     this.planetGroup.add(this.terrain);
     this.clearTreblePeaks();
     this.clearBassImpacts();
+  }
+
+  private createNightSky(): THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial> {
+    const positions = new Float32Array(NIGHT_SKY_CAPACITY * 3);
+    const sizes = new Float32Array(NIGHT_SKY_CAPACITY);
+    const phases = new Float32Array(NIGHT_SKY_CAPACITY);
+    const speeds = new Float32Array(NIGHT_SKY_CAPACITY);
+    const tints = new Float32Array(NIGHT_SKY_CAPACITY);
+    for (let index = 0; index < NIGHT_SKY_CAPACITY; index += 1) {
+      const seed = createNightStarSeed(index);
+      const offset = index * 3;
+      positions[offset] = seed.x * 86;
+      positions[offset + 1] = 9 + seed.y * 58;
+      positions[offset + 2] = -72 + seed.z * 42;
+      sizes[index] = seed.size;
+      phases[index] = seed.phase;
+      speeds[index] = seed.speed;
+      tints[index] = seed.tint;
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geometry.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
+    geometry.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
+    geometry.setAttribute('aSpeed', new THREE.BufferAttribute(speeds, 1));
+    geometry.setAttribute('aTint', new THREE.BufferAttribute(tints, 1));
+    const material = new THREE.ShaderMaterial({
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      transparent: true,
+      uniforms: {
+        time: { value: 0 },
+        treble: { value: 0 },
+        starColors: {
+          value: [new THREE.Color(0xeaf7ff), new THREE.Color(0x8fdcff), new THREE.Color(0xa892ff)]
+        }
+      },
+      vertexShader: `
+        attribute float aSize;
+        attribute float aPhase;
+        attribute float aSpeed;
+        attribute float aTint;
+        uniform float time;
+        uniform float treble;
+        uniform vec3 starColors[3];
+        varying vec3 vStarColor;
+        varying float vStarAlpha;
+        void main() {
+          float wave = 0.5 + 0.5 * sin(time * aSpeed + aPhase * 6.2831853);
+          vStarAlpha = clamp(0.28 + wave * 0.42 + treble * (0.04 + aTint * 0.035), 0.0, 1.0);
+          vStarColor = aTint < 0.5 ? starColors[0] : (aTint < 1.5 ? starColors[1] : starColors[2]);
+          vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+          gl_PointSize = aSize * (150.0 / max(1.0, -mvPosition.z));
+          gl_Position = projectionMatrix * mvPosition;
+        }
+      `,
+      fragmentShader: `
+        varying vec3 vStarColor;
+        varying float vStarAlpha;
+        void main() {
+          float radius = length(gl_PointCoord - vec2(0.5));
+          float soft = 1.0 - smoothstep(0.08, 0.5, radius);
+          gl_FragColor = vec4(vStarColor, vStarAlpha * soft);
+        }
+      `
+    });
+    const stars = new THREE.Points(geometry, material);
+    stars.frustumCulled = false;
+    stars.renderOrder = -2;
+    return stars;
   }
 
   private createStageDust(): THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial> {
@@ -831,6 +940,22 @@ export class ParticleDirector {
       uniforms.lightColors.value[index].fromArray(this.stageLightRig, offset + 6);
       uniforms.coneCos.value[index] = this.stageLightRig[offset + 9];
       uniforms.strengths.value[index] = this.stageLightRig[offset + 10];
+      if (index < MOONLIGHT_COUNT) {
+        const light = this.moonlights[index];
+        const target = this.moonlightTargets[index];
+        light.position.fromArray(this.stageLightRig, offset);
+        light.color.setHex(MOONLIGHT_COLORS[index]);
+        light.intensity = Math.min(
+          18,
+          sampleMoonlightIntensity(features.volume, features.midEnergy, features.beatPulse)
+            * clampFinite(this.stageLightRig[offset + 10], 0.55, 1.25)
+        );
+        target.position.set(
+          this.stageLightRig[offset] + this.stageLightRig[offset + 3] * 62,
+          this.stageLightRig[offset + 1] + this.stageLightRig[offset + 4] * 62,
+          this.stageLightRig[offset + 2] + this.stageLightRig[offset + 5] * 62
+        );
+      }
     }
   }
 
@@ -1452,6 +1577,7 @@ export class ParticleDirector {
     gradientUniforms.bottomColor.value.setHex(palette.gradient[0]);
     gradientUniforms.topColor.value.setHex(palette.gradient[2]);
     gradientUniforms.accentColor.value.setHex(palette.gradient[3]);
+    gradientUniforms.coreColor.value.setHex(palette.core);
     this.bloomPass.strength = palette.bloom;
   }
 
@@ -1508,7 +1634,9 @@ function createGradientTerrainMaterial(theme: ReactorTheme): THREE.MeshStandardM
     accentColor: { value: new THREE.Color(palette.gradient[3]) },
     fresnelStrength: { value: GLASS_APPEARANCE.fresnelStrength },
     iridescenceStrength: { value: GLASS_APPEARANCE.iridescenceStrength },
-    flowSpeed: { value: GLASS_APPEARANCE.flowSpeed }
+    flowSpeed: { value: GLASS_APPEARANCE.flowSpeed },
+    interiorLight: { value: VISUAL_RESPONSE.interiorBase },
+    coreColor: { value: new THREE.Color(palette.core) }
   };
   const material = new THREE.MeshStandardMaterial({
     color: 0xffffff,
@@ -1535,7 +1663,7 @@ function createGradientTerrainMaterial(theme: ReactorTheme): THREE.MeshStandardM
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nuniform float time;\nuniform float tempo;\nuniform vec3 bottomColor;\nuniform vec3 topColor;\nuniform vec3 accentColor;\nuniform float fresnelStrength;\nuniform float iridescenceStrength;\nuniform float flowSpeed;\nvarying float vColumnY;\nvarying vec2 vGridPosition;\nvarying float vImpactGlow;'
+        '#include <common>\nuniform float time;\nuniform float tempo;\nuniform vec3 bottomColor;\nuniform vec3 topColor;\nuniform vec3 accentColor;\nuniform float fresnelStrength;\nuniform float iridescenceStrength;\nuniform float flowSpeed;\nuniform float interiorLight;\nuniform vec3 coreColor;\nvarying float vColumnY;\nvarying vec2 vGridPosition;\nvarying float vImpactGlow;'
       )
       .replace(
         'vec4 diffuseColor = vec4( diffuse, opacity );',
@@ -1545,18 +1673,23 @@ function createGradientTerrainMaterial(theme: ReactorTheme): THREE.MeshStandardM
          float fresnel = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 2.2);
          float rainbowPhase = vGridPosition.x * 0.08 + vGridPosition.y * 0.05 - time * flowSpeed;
          vec3 rainbow = 0.5 + 0.5 * cos(rainbowPhase + vec3(0.0, 2.094, 4.188));
-         columnGradient = mix(columnGradient, accentColor, fieldWave * (0.14 + verticalMix * 0.18));
-         columnGradient = mix(columnGradient, rainbow, iridescenceStrength * (0.18 + fresnel * 0.34));
+         float interiorTransmission = interiorLight * (1.0 - smoothstep(0.08, 1.0, vColumnY));
+         columnGradient *= 0.68;
+         columnGradient = mix(columnGradient, coreColor, interiorTransmission * 0.58);
+         columnGradient = mix(columnGradient, accentColor, fieldWave * (0.10 + verticalMix * 0.14));
+         columnGradient = mix(columnGradient, rainbow, iridescenceStrength * (0.26 + fresnel * 0.38));
          columnGradient += vec3(0.72, 0.86, 1.0) * fresnel * fresnelStrength;
          columnGradient += vec3(0.8, 0.9, 1.0) * smoothstep(0.82, 1.0, verticalMix) * ${GLASS_APPEARANCE.topGlow.toFixed(2)};
          vec4 diffuseColor = vec4(diffuse * columnGradient, opacity);`
       )
       .replace(
         'vec3 totalEmissiveRadiance = emissive;',
-        'vec3 totalEmissiveRadiance = emissive + mix(topColor, accentColor, fieldWave) * vImpactGlow * 2.4;'
+        `vec3 totalEmissiveRadiance = emissive
+          + coreColor * interiorTransmission * 0.55
+          + mix(topColor, accentColor, fieldWave) * vImpactGlow * ${VISUAL_RESPONSE.impactEmissive.toFixed(2)};`
       );
   };
-  material.customProgramCacheKey = () => 'music-show-glass-columns-v2';
+  material.customProgramCacheKey = () => 'music-show-interior-glass-v3';
   return material;
 }
 
