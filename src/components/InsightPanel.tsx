@@ -20,7 +20,9 @@ type InsightPanelProps = {
 };
 
 const semanticThemes: VisualTheme[] = ['abstract', 'sea', 'love_duet', 'landscape', 'city'];
-const reactorThemes: ReactorThemeSelection[] = ['auto', 'violet', 'abyss', 'magma'];
+const reactorThemes: ReactorThemeSelection[] = [
+  'auto', 'violet', 'abyss', 'magma', 'black', 'techGreen'
+];
 
 export function InsightPanel({
   insight,
@@ -262,7 +264,14 @@ function labelSemanticTheme(theme: VisualTheme): string {
 }
 
 function labelReactorTheme(theme: ReactorThemeSelection): string {
-  return { auto: '语义自动', violet: '紫晶核心', abyss: '深渊蓝', magma: '熔岩红' }[theme];
+  return {
+    auto: '语义自动',
+    violet: '紫晶核心',
+    abyss: '深渊蓝',
+    magma: '熔岩红',
+    black: '黑色',
+    techGreen: '科技绿'
+  }[theme];
 }
 
 function sourceLabel(source: SongInsight['source']): string {

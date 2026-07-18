@@ -4,6 +4,24 @@ import { InsightPanel } from '../src/components/InsightPanel';
 import { defaultSettings } from '../src/settings/defaultSettings';
 
 describe('sound terrain console', () => {
+  it('renders selectable black and tech-green grid themes', () => {
+    const html = renderToStaticMarkup(
+      <InsightPanel
+        insight={{
+          title: '', artist: '', lyrics: '', summary: '', theme: 'abstract', confidence: 0, source: 'fallback'
+        }}
+        settings={{ ...defaultSettings, reactorTheme: 'black' }}
+        onSettingsChange={() => undefined}
+        onResetSettings={() => undefined}
+      />
+    );
+
+    expect(html).toContain('palette-black selected');
+    expect(html).toContain('>黑色</button>');
+    expect(html).toContain('palette-techGreen');
+    expect(html).toContain('>科技绿</button>');
+  });
+
   it('renders persistent center and edge impact color controls', () => {
     const html = renderToStaticMarkup(
       <InsightPanel
