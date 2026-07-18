@@ -46,6 +46,7 @@ import {
   GRID_MAX_HEIGHT,
   GLASS_LAYERS,
   GLASS_APPEARANCE,
+  IMPACT_EMISSIVE_COLOR_SOURCE,
   PULSE_LIGHT_RESPONSE,
   VISUAL_RESPONSE,
   sampleInteriorTransmission,
@@ -183,6 +184,8 @@ export function getGlassGridRenderConfig() {
     faceOpacity: GLASS_LAYERS.faceOpacity,
     edgeOpacity: GLASS_LAYERS.edgeOpacity,
     impactRingMeshes: 0,
+    impactEmissiveColorSource: IMPACT_EMISSIVE_COLOR_SOURCE.source,
+    impactUsesThemeHighlight: IMPACT_EMISSIVE_COLOR_SOURCE.usesThemeHighlight,
     widthScale: GRID_COLUMN_WIDTH_SCALE,
     ...GLASS_APPEARANCE,
     ...VISUAL_RESPONSE
@@ -1830,7 +1833,7 @@ function createGradientTerrainMaterial(theme: ReactorTheme): THREE.MeshStandardM
         `vec3 totalEmissiveRadiance = emissive
           + coreColor * interiorTransmission * 0.55
           + pulseColor * vPulseGlow * ${VISUAL_RESPONSE.pulseEmissive.toFixed(2)} * (0.42 + verticalMix * 0.58)
-          + mix(topColor, accentColor, fieldWave) * vImpactGlow * ${VISUAL_RESPONSE.impactEmissive.toFixed(2)};`
+          + vColor * vImpactGlow * ${VISUAL_RESPONSE.impactEmissive.toFixed(2)};`
       );
   };
   material.customProgramCacheKey = () => 'music-show-pulse-glass-v4';

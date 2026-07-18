@@ -24,6 +24,12 @@ export const PULSE_LIGHT_RESPONSE = Object.freeze({
   bloomContribution: 0.18
 });
 
+export const IMPACT_EMISSIVE_COLOR_SOURCE = Object.freeze({
+  source: 'instanceColor' as const,
+  usesThemeHighlight: false,
+  extraGpuAttributes: 0
+});
+
 const PULSE_COLOR_PAIRS = [
   [0x4f7dff, 0x9b5cff],
   [0x45f0ff, 0x467cff],

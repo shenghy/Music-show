@@ -5,6 +5,7 @@ import {
   GRID_MAX_HEIGHT,
   GLASS_LAYERS,
   GLASS_APPEARANCE,
+  IMPACT_EMISSIVE_COLOR_SOURCE,
   PULSE_LIGHT_RESPONSE,
   VISUAL_RESPONSE,
   sampleGlassOpacity,
@@ -15,6 +16,14 @@ import {
 } from '../src/visual/gridAppearance';
 
 describe('grid appearance', () => {
+  it('uses each affected column color for impact emissive without an extra GPU attribute', () => {
+    expect(IMPACT_EMISSIVE_COLOR_SOURCE).toEqual({
+      source: 'instanceColor',
+      usesThemeHighlight: false,
+      extraGpuAttributes: 0
+    });
+  });
+
   it('uses tall thin bounded columns', () => {
     expect(GRID_COLUMN_WIDTH_SCALE).toBe(0.9);
     expect(GRID_BASE_HEIGHT).toBeGreaterThanOrEqual(1);

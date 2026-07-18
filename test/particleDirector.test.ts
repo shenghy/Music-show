@@ -76,6 +76,8 @@ describe('planet horizon camera rig', () => {
       faceOpacity: 0.4,
       edgeOpacity: 0.65,
       impactRingMeshes: 0,
+      impactEmissiveColorSource: 'instanceColor',
+      impactUsesThemeHighlight: false,
       widthScale: 0.9
     });
     expect(getGlassGridRenderConfig()).not.toHaveProperty('stageLights');
