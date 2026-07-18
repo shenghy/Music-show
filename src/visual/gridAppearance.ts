@@ -20,8 +20,8 @@ export const PULSE_LIGHT_RESPONSE = Object.freeze({
   center: 1,
   neighbor: 0.3,
   outer: 0.1,
-  topGlowMax: 0.82,
-  bloomContribution: 0.12
+  topGlowMax: 0.98,
+  bloomContribution: 0.18
 });
 
 const PULSE_COLOR_PAIRS = [
@@ -41,6 +41,7 @@ export const VISUAL_RESPONSE = Object.freeze({
   impactEmissive: 1.3,
   impactBloom: 0.28,
   localStretch: 4.5,
+  pulseEmissive: 0.92,
   interiorBase: 0.22,
   interiorBass: 0.48,
   interiorVolume: 0.22

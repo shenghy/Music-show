@@ -9,15 +9,22 @@ import {
   type FireworkParticleSample
 } from './fireworkParticles';
 import {
+  BASS_IMPACT_MAX_WAVES,
+  BASS_IMPACT_WAVE_STRIDE,
   createBassImpactProfile,
   mixImpactMusicStrength,
+  readBassImpactWave,
   sampleBassGridWave,
   sampleBassImpactEnvelope,
+  sampleEllipticalDistance,
+  sampleImpactHeightVariation,
   selectBassImpactIndex,
   selectBassImpactPalette,
+  writeBassImpactWaves,
   type BassImpactProfile,
   type BassImpactEnvelope,
-  type BassGridWaveSample
+  type BassGridWaveSample,
+  type BassImpactWave
 } from './bassImpact';
 import {
   advanceTempoTracker,
@@ -140,6 +147,14 @@ export function getTopLightConfig(): { color: number; intensity: number } {
 
 export function getBassImpactCapacity(): number {
   return MAX_BASS_IMPACTS;
+}
+
+export function getBassImpactWaveCapacity() {
+  return {
+    slots: MAX_BASS_IMPACTS,
+    wavesPerSlot: BASS_IMPACT_MAX_WAVES,
+    stride: BASS_IMPACT_WAVE_STRIDE
+  } as const;
 }
 
 export function getUniformGridBaseHeight(elapsed: number): number {
@@ -389,12 +404,34 @@ export class ParticleDirector {
   private readonly bassImpactEndColors = new Uint32Array(MAX_BASS_IMPACTS);
   private readonly bassImpactFireworkEmitted = new Uint8Array(MAX_BASS_IMPACTS);
   private readonly bassImpactDurations = new Float32Array(MAX_BASS_IMPACTS);
-  private readonly bassImpactRadiusScales = new Float32Array(MAX_BASS_IMPACTS);
-  private readonly bassImpactBandScales = new Float32Array(MAX_BASS_IMPACTS);
-  private readonly bassImpactSecondaryDelays = new Float32Array(MAX_BASS_IMPACTS);
+  private readonly bassImpactWaveDurations = new Float32Array(MAX_BASS_IMPACTS);
+  private readonly bassImpactWaveCounts = new Uint8Array(MAX_BASS_IMPACTS);
+  private readonly bassImpactWaves = new Float32Array(
+    MAX_BASS_IMPACTS * BASS_IMPACT_MAX_WAVES * BASS_IMPACT_WAVE_STRIDE
+  );
   private readonly bassImpactTriggerBass = new Float32Array(MAX_BASS_IMPACTS);
   private readonly bassImpactProfile: BassImpactProfile = {
     duration: 0.9, radiusScale: 0.3, bandScale: 1, secondaryDelay: 0.09
+  };
+  private readonly bassImpactWaveSample: BassImpactWave = {
+    axisX: 1,
+    axisY: 1,
+    rotation: 0,
+    offsetX: 0,
+    offsetY: 0,
+    delay: 0,
+    radiusScale: 0.3,
+    bandScale: 1,
+    heightSeed: 0
+  };
+  private readonly bassImpactWaveEnvelope: BassImpactEnvelope = {
+    alive: false,
+    beamProgress: 0,
+    beamOpacity: 0,
+    flash: 0,
+    ringProgress: 0,
+    ringOpacity: 0,
+    surfaceWave: 0
   };
   private readonly bassImpactBeamGeometry: THREE.CylinderGeometry;
   private readonly bassImpactBeams: THREE.Mesh<THREE.CylinderGeometry, THREE.ShaderMaterial>[];
@@ -586,11 +623,13 @@ export class ParticleDirector {
       this.localPulseNeighborhood
     );
     let maxImpactGlow = 0;
+    let maxPulseGlow = 0;
     let pulseTopGlowCount = 0;
     for (let index = 0; index < this.frames.length; index += 1) {
       const frame = this.frames[index];
       const localPulseGlow = clampFinite(this.localPulseNeighborhood[index], 0, 1);
       this.pulseGlow[index] = localPulseGlow;
+      maxPulseGlow = Math.max(maxPulseGlow, localPulseGlow);
       this.sampleInput.u = frame.u;
       this.sampleInput.v = frame.v;
       this.sampleInput.normal = frame.normal;
@@ -652,7 +691,7 @@ export class ParticleDirector {
         const colorPair = selectPulseColorPair(index);
         this.pulseGlowEndColor.setHex(colorPair[1]);
         this.pulseGlowColor.setHex(colorPair[0]).lerp(this.pulseGlowEndColor, 0.48);
-        this.pulseGlowColor.multiplyScalar(0.46 + glow * 0.54);
+        this.pulseGlowColor.multiplyScalar(0.55 + glow * 0.65);
         this.dummy.position.set(
           frame.position[0] + frame.normal[0] * (SURFACE_OFFSET + height + 0.16),
           frame.position[1] + frame.normal[1] * (SURFACE_OFFSET + height + 0.16),
@@ -714,6 +753,7 @@ export class ParticleDirector {
       1.7,
       REACTOR_THEMES[this.currentTheme].bloom
         + features.trebleEnergy * 0.3
+        + maxPulseGlow * PULSE_LIGHT_RESPONSE.bloomContribution
         + bassImpactFlash * 0.48
         + maxImpactGlow * VISUAL_RESPONSE.impactBloom
     );
@@ -992,15 +1032,18 @@ export class ParticleDirector {
         this.retireBassImpact(slot);
         continue;
       }
-      sampleBassImpactEnvelope(
-        elapsed - startTime,
-        this.bassImpactDurations[slot] || 0.9,
-        this.bassImpactEnvelope
-      );
-      if (!this.bassImpactEnvelope.alive) {
+      const impactAge = elapsed - startTime;
+      const eventDuration = this.bassImpactDurations[slot] || 0.9;
+      if (impactAge >= eventDuration) {
         this.retireBassImpact(slot);
         continue;
       }
+      const waveDuration = this.bassImpactWaveDurations[slot] || 0.9;
+      sampleBassImpactEnvelope(
+        Math.min(impactAge, waveDuration),
+        waveDuration,
+        this.bassImpactEnvelope
+      );
       const center = this.bassImpactCenters[slot];
       const frame = this.frames[center];
       if (!frame) {
@@ -1050,11 +1093,11 @@ export class ParticleDirector {
         frame.position[1] + frame.normal[1] * (surfaceDistance + 0.8),
         frame.position[2] + frame.normal[2] * (surfaceDistance + 0.8)
       );
+      const surfaceGlow = this.writeBassSurfaceWave(slot, impactAge, musicStrength);
       light.intensity = this.bassImpactEnvelope.flash * 34
-        + this.bassImpactEnvelope.surfaceWave * (4.5 + musicStrength * 7.5);
+        + surfaceGlow * (4.5 + musicStrength * 7.5);
       light.visible = light.intensity > 0.02;
       maxFlash = Math.max(maxFlash, this.bassImpactEnvelope.flash);
-      this.writeBassSurfaceWave(slot, musicStrength);
     }
 
     const decision = advanceTempoTracker(
@@ -1084,10 +1127,22 @@ export class ParticleDirector {
         this.bassImpactStartColors[slot] = palette.start;
         this.bassImpactEndColors[slot] = palette.end;
         this.bassImpactFireworkEmitted[slot] = 0;
-        this.bassImpactDurations[slot] = profile.duration;
-        this.bassImpactRadiusScales[slot] = profile.radiusScale;
-        this.bassImpactBandScales[slot] = profile.bandScale;
-        this.bassImpactSecondaryDelays[slot] = profile.secondaryDelay;
+        const waveOffset = slot * BASS_IMPACT_MAX_WAVES * BASS_IMPACT_WAVE_STRIDE;
+        const waveCount = writeBassImpactWaves(
+          decision.state.beatIndex * 37,
+          decision.beatInterval,
+          this.bassImpactWaves,
+          waveOffset
+        );
+        this.bassImpactWaveCounts[slot] = waveCount;
+        this.bassImpactWaveDurations[slot] = profile.duration;
+        const lastWave = readBassImpactWave(
+          this.bassImpactWaves,
+          waveCount - 1,
+          waveOffset,
+          this.bassImpactWaveSample
+        );
+        this.bassImpactDurations[slot] = lastWave.delay + profile.duration;
         this.bassImpactTriggerBass[slot] = clampFinite(features.bassEnergy, 0, 1);
         const beamMaterial = this.bassImpactBeams[slot].material;
         beamMaterial.uniforms.startColor.value.setHex(palette.start);
@@ -1098,54 +1153,97 @@ export class ParticleDirector {
     return maxFlash;
   }
 
-  private writeBassSurfaceWave(slot: number, musicStrength: number): void {
-    if (this.bassImpactEnvelope.surfaceWave <= 0 || this.gridSize <= 0) {
-      return;
+  private writeBassSurfaceWave(slot: number, impactAge: number, musicStrength: number): number {
+    if (this.gridSize <= 0) {
+      return 0;
     }
     const center = this.bassImpactCenters[slot];
     if (center < 0) {
-      return;
+      return 0;
     }
     const centerRow = Math.floor(center / this.gridSize);
     const centerColumn = center % this.gridSize;
-    this.bassImpactProfile.duration = this.bassImpactDurations[slot] || 0.9;
-    this.bassImpactProfile.radiusScale = this.bassImpactRadiusScales[slot] || 0.3;
-    this.bassImpactProfile.bandScale = this.bassImpactBandScales[slot] || 1;
-    this.bassImpactProfile.secondaryDelay = this.bassImpactSecondaryDelays[slot] || 0.09;
-    const band = Math.max(1.6, this.gridSize * 0.018 * this.bassImpactProfile.bandScale);
-    const extent = Math.ceil(this.gridSize * this.bassImpactProfile.radiusScale + band);
-    const rowStart = Math.max(0, centerRow - extent);
-    const rowEnd = Math.min(this.gridSize - 1, centerRow + extent);
-    const columnStart = Math.max(0, centerColumn - extent);
-    const columnEnd = Math.min(this.gridSize - 1, centerColumn + extent);
-    for (let row = rowStart; row <= rowEnd; row += 1) {
-      for (let column = columnStart; column <= columnEnd; column += 1) {
-        const distance = Math.hypot(row - centerRow, column - centerColumn);
-        sampleBassGridWave(
-          distance,
-          this.gridSize,
-          this.bassImpactEnvelope.ringProgress,
-          this.bassImpactEnvelope.surfaceWave * musicStrength,
-          this.bassImpactProfile,
-          this.bassGridWaveSample
-        );
-        const index = row * this.gridSize + column;
-        if (this.bassGridWaveSample.glow > this.impactGlow[index]) {
-          this.impactGlow[index] = this.bassGridWaveSample.glow;
-        }
-        if (this.bassGridWaveSample.lift > this.bassImpactLift[index]) {
-          this.bassImpactLift[index] = this.bassGridWaveSample.lift;
-        }
-        if (this.bassGridWaveSample.primary > this.bassImpactPrimary[index]) {
-          this.bassImpactPrimary[index] = this.bassGridWaveSample.primary;
-          this.bassImpactPrimaryColors[index] = this.bassImpactStartColors[slot];
-        }
-        if (this.bassGridWaveSample.secondary > this.bassImpactSecondary[index]) {
-          this.bassImpactSecondary[index] = this.bassGridWaveSample.secondary;
-          this.bassImpactSecondaryColors[index] = this.bassImpactEndColors[slot];
+    const waveDuration = this.bassImpactWaveDurations[slot] || 0.9;
+    const waveCount = this.bassImpactWaveCounts[slot];
+    const waveOffset = slot * BASS_IMPACT_MAX_WAVES * BASS_IMPACT_WAVE_STRIDE;
+    let maxSurfaceGlow = 0;
+
+    for (let waveIndex = 0; waveIndex < waveCount; waveIndex += 1) {
+      const wave = readBassImpactWave(
+        this.bassImpactWaves,
+        waveIndex,
+        waveOffset,
+        this.bassImpactWaveSample
+      );
+      const waveAge = impactAge - wave.delay;
+      if (waveAge < 0) {
+        continue;
+      }
+      sampleBassImpactEnvelope(waveAge, waveDuration, this.bassImpactWaveEnvelope);
+      if (!this.bassImpactWaveEnvelope.alive || this.bassImpactWaveEnvelope.surfaceWave <= 0) {
+        continue;
+      }
+      maxSurfaceGlow = Math.max(maxSurfaceGlow, this.bassImpactWaveEnvelope.surfaceWave);
+      const waveCenterRow = centerRow + wave.offsetY * this.gridSize;
+      const waveCenterColumn = centerColumn + wave.offsetX * this.gridSize;
+      this.bassImpactProfile.duration = waveDuration;
+      this.bassImpactProfile.radiusScale = wave.radiusScale;
+      this.bassImpactProfile.bandScale = wave.bandScale;
+      this.bassImpactProfile.secondaryDelay = 0.999;
+      const band = Math.max(1.6, this.gridSize * 0.018 * wave.bandScale);
+      const maxAxis = Math.max(wave.axisX, wave.axisY);
+      const extent = Math.ceil(this.gridSize * wave.radiusScale * maxAxis + band * maxAxis);
+      const rowStart = Math.max(0, Math.floor(waveCenterRow - extent));
+      const rowEnd = Math.min(this.gridSize - 1, Math.ceil(waveCenterRow + extent));
+      const columnStart = Math.max(0, Math.floor(waveCenterColumn - extent));
+      const columnEnd = Math.min(this.gridSize - 1, Math.ceil(waveCenterColumn + extent));
+      const waveColor = waveIndex % 2 === 0
+        ? this.bassImpactStartColors[slot]
+        : this.bassImpactEndColors[slot];
+      const rotationCosine = Math.cos(wave.rotation);
+      const rotationSine = Math.sin(wave.rotation);
+
+      for (let row = rowStart; row <= rowEnd; row += 1) {
+        for (let column = columnStart; column <= columnEnd; column += 1) {
+          const deltaRow = row - waveCenterRow;
+          const deltaColumn = column - waveCenterColumn;
+          const distance = sampleEllipticalDistance(
+            deltaRow,
+            deltaColumn,
+            wave,
+            rotationCosine,
+            rotationSine
+          );
+          sampleBassGridWave(
+            distance,
+            this.gridSize,
+            this.bassImpactWaveEnvelope.ringProgress,
+            this.bassImpactWaveEnvelope.surfaceWave * musicStrength,
+            this.bassImpactProfile,
+            this.bassGridWaveSample
+          );
+          const index = row * this.gridSize + column;
+          if (this.bassGridWaveSample.glow > this.impactGlow[index]) {
+            this.impactGlow[index] = this.bassGridWaveSample.glow;
+          }
+          const angle = deltaRow * 0.11 + deltaColumn * 0.07;
+          const variedLift = this.bassGridWaveSample.lift
+            * sampleImpactHeightVariation(index, wave.heightSeed, angle);
+          if (variedLift > this.bassImpactLift[index]) {
+            this.bassImpactLift[index] = variedLift;
+          }
+          if (this.bassGridWaveSample.primary > this.bassImpactPrimary[index]) {
+            this.bassImpactPrimary[index] = this.bassGridWaveSample.primary;
+            this.bassImpactPrimaryColors[index] = waveColor;
+          }
+          if (this.bassGridWaveSample.secondary > this.bassImpactSecondary[index]) {
+            this.bassImpactSecondary[index] = this.bassGridWaveSample.secondary;
+            this.bassImpactSecondaryColors[index] = waveColor;
+          }
         }
       }
     }
+    return maxSurfaceGlow;
   }
 
   private clearBassImpacts(): void {
@@ -1159,6 +1257,10 @@ export class ParticleDirector {
     this.bassImpactEndColors.fill(0);
     this.bassImpactFireworkEmitted.fill(0);
     this.bassImpactTriggerBass.fill(0);
+    this.bassImpactDurations.fill(0);
+    this.bassImpactWaveDurations.fill(0);
+    this.bassImpactWaveCounts.fill(0);
+    this.bassImpactWaves.fill(0);
     this.bassImpactLift.fill(0);
     this.bassImpactPrimary.fill(0);
     this.bassImpactSecondary.fill(0);
@@ -1177,6 +1279,14 @@ export class ParticleDirector {
     this.bassImpactStartTimes[slot] = -1;
     this.bassImpactFireworkEmitted[slot] = 0;
     this.bassImpactTriggerBass[slot] = 0;
+    this.bassImpactDurations[slot] = 0;
+    this.bassImpactWaveDurations[slot] = 0;
+    this.bassImpactWaveCounts[slot] = 0;
+    this.bassImpactWaves.fill(
+      0,
+      slot * BASS_IMPACT_MAX_WAVES * BASS_IMPACT_WAVE_STRIDE,
+      (slot + 1) * BASS_IMPACT_MAX_WAVES * BASS_IMPACT_WAVE_STRIDE
+    );
     this.bassImpactBeams[slot].visible = false;
     this.bassImpactLights[slot].visible = false;
     this.bassImpactLights[slot].intensity = 0;
@@ -1714,7 +1824,7 @@ function createGradientTerrainMaterial(theme: ReactorTheme): THREE.MeshStandardM
         'vec3 totalEmissiveRadiance = emissive;',
         `vec3 totalEmissiveRadiance = emissive
           + coreColor * interiorTransmission * 0.55
-          + pulseColor * vPulseGlow * (0.24 + verticalMix * 0.44)
+          + pulseColor * vPulseGlow * ${VISUAL_RESPONSE.pulseEmissive.toFixed(2)} * (0.42 + verticalMix * 0.58)
           + mix(topColor, accentColor, fieldWave) * vImpactGlow * ${VISUAL_RESPONSE.impactEmissive.toFixed(2)};`
       );
   };
@@ -1774,7 +1884,7 @@ function createInnerTerrainMaterial(theme: ReactorTheme): THREE.ShaderMaterial {
         float pulse = clamp(vPulseGlow, 0.0, 1.0);
         float brightness = min(${GLASS_LAYERS.innerGlowMax.toFixed(2)}, 0.18 + interiorLight * 0.32 + pulse * 0.34);
         vec3 color = mix(vInstanceColor, coreColor, 0.58) * brightness;
-        color += pulseColor * pulse * (0.18 + vertical * 0.32);
+        color += pulseColor * pulse * ${VISUAL_RESPONSE.pulseEmissive.toFixed(2)} * (0.38 + vertical * 0.62);
         float alpha = clamp(0.08 + interiorLight * 0.2 + pulse * 0.16, 0.05, 0.38);
         gl_FragColor = vec4(color, alpha);
       }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   getBassImpactCapacity,
+  getBassImpactWaveCapacity,
   getFireworkParticleCapacity,
   getGlassGridRenderConfig,
   getGridSizeForDensity,
@@ -48,6 +49,7 @@ describe('planet horizon camera rig', () => {
 
   it('uses a fixed bass impact pool for overlapping strikes', () => {
     expect(getBassImpactCapacity()).toBe(6);
+    expect(getBassImpactWaveCapacity()).toEqual({ slots: 6, wavesPerSlot: 4, stride: 9 });
   });
 
   it('uses five invisible grid lights without cone meshes', () => {

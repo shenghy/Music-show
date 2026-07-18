@@ -296,13 +296,14 @@ export function readBassImpactWave(
 export function sampleEllipticalDistance(
   deltaRow: number,
   deltaColumn: number,
-  wave: BassImpactWave
+  wave: BassImpactWave,
+  rotationCosine = Math.cos(Number.isFinite(wave.rotation) ? wave.rotation : 0),
+  rotationSine = Math.sin(Number.isFinite(wave.rotation) ? wave.rotation : 0)
 ): number {
   const row = Number.isFinite(deltaRow) ? deltaRow : 0;
   const column = Number.isFinite(deltaColumn) ? deltaColumn : 0;
-  const rotation = Number.isFinite(wave.rotation) ? wave.rotation : 0;
-  const cosine = Math.cos(rotation);
-  const sine = Math.sin(rotation);
+  const cosine = Number.isFinite(rotationCosine) ? rotationCosine : 1;
+  const sine = Number.isFinite(rotationSine) ? rotationSine : 0;
   const rotatedRow = row * cosine - column * sine;
   const rotatedColumn = row * sine + column * cosine;
   const axisX = Math.max(0.001, Math.abs(Number.isFinite(wave.axisX) ? wave.axisX : 1));
@@ -318,8 +319,11 @@ export function sampleImpactHeightVariation(
   const index = Number.isFinite(cellIndex) ? Math.floor(cellIndex) : 0;
   const seed = Number.isFinite(heightSeed) ? heightSeed : 0;
   const safeAngle = Number.isFinite(angle) ? angle : 0;
-  const randomVariation = (seeded(index, seed) - 0.5) * 0.66;
-  const angularVariation = Math.sin(safeAngle * 3 + seed * 0.17) * 0.07;
+  let hash = Math.imul(index ^ Math.floor(seed * 1024), 0x45d9f3b);
+  hash ^= hash >>> 16;
+  const randomVariation = ((hash >>> 0) / 0xffffffff - 0.5) * 0.66;
+  const angularPhase = (safeAngle * 0.477 + seed * 0.081) % 1;
+  const angularVariation = (angularPhase - Math.floor(angularPhase) - 0.5) * 0.14;
   return clampFinite(1 + randomVariation + angularVariation, 0.6, 1.4);
 }
 

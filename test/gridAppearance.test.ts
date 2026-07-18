@@ -33,8 +33,9 @@ describe('grid appearance', () => {
     expect(samplePulseLight(1)).toEqual({ center: 1, neighbor: 0.3, outer: 0.1 });
     expect(samplePulseLight(9).center).toBeLessThanOrEqual(1);
     expect(samplePulseLight(Number.NaN)).toEqual({ center: 0, neighbor: 0, outer: 0 });
-    expect(PULSE_LIGHT_RESPONSE.topGlowMax).toBeLessThan(1);
-    expect(PULSE_LIGHT_RESPONSE.bloomContribution).toBeLessThan(0.2);
+    expect(PULSE_LIGHT_RESPONSE.topGlowMax).toBeCloseTo(0.98);
+    expect(PULSE_LIGHT_RESPONSE.bloomContribution).toBeCloseTo(0.18);
+    expect(VISUAL_RESPONSE.pulseEmissive).toBeCloseTo(0.92);
   });
 
   it('selects stable theme-compatible pulse color pairs', () => {
