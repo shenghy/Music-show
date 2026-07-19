@@ -64,6 +64,7 @@ export function getGpuTerrainRenderConfig() {
       'audioMid',
       'audioTreble',
       'audioBeat',
+      'terrainResponseRadius',
       'terrainSensitivity',
       'terrainHeightScale',
       'terrainMotionSpeed'

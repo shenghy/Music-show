@@ -36,6 +36,7 @@ describe('GPU terrain quality policy', () => {
       'audioMid',
       'audioTreble',
       'audioBeat',
+      'terrainResponseRadius',
       'terrainSensitivity',
       'terrainHeightScale',
       'terrainMotionSpeed'

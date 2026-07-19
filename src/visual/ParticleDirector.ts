@@ -112,6 +112,7 @@ type GpuTerrainUniforms = {
   audioMid: { value: number };
   audioTreble: { value: number };
   audioBeat: { value: number };
+  terrainResponseRadius: { value: number };
   terrainSensitivity: { value: number };
   terrainHeightScale: { value: number };
   terrainMotionSpeed: { value: number };
@@ -712,6 +713,7 @@ export class ParticleDirector {
     this.gpuTerrainUniforms.audioMid.value = clampFinite(features.midEnergy, 0, 1);
     this.gpuTerrainUniforms.audioTreble.value = clampFinite(features.trebleEnergy, 0, 1);
     this.gpuTerrainUniforms.audioBeat.value = clampFinite(features.beatPulse, 0, 1);
+    this.gpuTerrainUniforms.terrainResponseRadius.value = this.settings.responseRadius;
     this.gpuTerrainUniforms.terrainSensitivity.value = sensitivity;
     this.gpuTerrainUniforms.terrainHeightScale.value = this.settings.terrainHeight;
     this.gpuTerrainUniforms.terrainMotionSpeed.value = this.settings.motionSpeed;
@@ -1852,6 +1854,7 @@ function createGpuTerrainUniforms(impactTexture: THREE.DataTexture): GpuTerrainU
     audioMid: { value: 0 },
     audioTreble: { value: 0 },
     audioBeat: { value: 0 },
+    terrainResponseRadius: { value: 0.85 },
     terrainSensitivity: { value: 1 },
     terrainHeightScale: { value: 1 },
     terrainMotionSpeed: { value: 1 },
@@ -1870,6 +1873,7 @@ const GPU_TERRAIN_VERTEX_DECLARATIONS = `
   uniform float audioMid;
   uniform float audioTreble;
   uniform float audioBeat;
+  uniform float terrainResponseRadius;
   uniform float terrainSensitivity;
   uniform float terrainHeightScale;
   uniform float terrainMotionSpeed;
@@ -1895,6 +1899,9 @@ const GPU_TERRAIN_VERTEX_DECLARATIONS = `
     out vec3 impactTintValue
   ) {
     float safeSensitivity = clamp(terrainSensitivity, 0.2, 3.0);
+    float radialDistance = length(gridUv - vec2(0.5));
+    float responseEdge = mix(0.24, 0.72, clamp((terrainResponseRadius - 0.3) / 1.2, 0.0, 1.0));
+    float localResponse = 1.0 - smoothstep(responseEdge * 0.68, responseEdge, radialDistance);
     float bandEnergy = clamp(mix(audioMid, audioTreble, motionSeed.z) * safeSensitivity, 0.0, 1.5);
     float pulseWave = 0.5 + 0.5 * sin(
       terrainTime * terrainMotionSpeed * (1.35 + motionSeed.z * 1.15)
@@ -1902,14 +1909,14 @@ const GPU_TERRAIN_VERTEX_DECLARATIONS = `
       + gridUv.x * 17.0
       - gridUv.y * 11.0
     );
-    pulseGlow = surfaceMask * clamp(
+    pulseGlow = surfaceMask * localResponse * clamp(
       motionSeed.x * bandEnergy * (0.32 + pulseWave * 1.18),
       0.0,
       1.0
     );
     float breathing = ${GRID_BASE_HEIGHT.toFixed(3)} * (1.0 + sin(terrainTime * 0.55) * 0.025);
     float drumLift = drumheadWeight * clamp(audioBass * safeSensitivity, 0.0, 1.0)
-      * 3.2 * terrainHeightScale;
+      * (2.75 + audioBeat * 1.15) * terrainHeightScale;
     float localLift = pulseGlow * ${VISUAL_RESPONSE.localStretch.toFixed(3)} * terrainHeightScale;
     float impactLift = 0.0;
     impactGlowValue = 0.0;
