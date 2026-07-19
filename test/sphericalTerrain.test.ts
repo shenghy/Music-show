@@ -161,7 +161,6 @@ describe('spherical terrain sampling', () => {
     expect(polar.z).toBeGreaterThan(0);
     expect(lowerLatitude.x).toBeCloseTo(polar.x, 12);
     expect(lowerLatitude.z).toBeCloseTo(polar.z, 12);
-    expect(polar.x).toBeCloseTo(polar.z, 12);
     const denseFrames = createHorizonPatchFrames(96, 430);
     const denser = getHorizonPatchCellDimensions(denseFrames[0], 96, 430);
     expect(denser.x).toBeLessThan(polar.x);
@@ -173,11 +172,20 @@ describe('spherical terrain sampling', () => {
     const frames = createHorizonPatchFrames(gridSize, 430);
     const horizontalRatios: number[] = [];
     const verticalRatios: number[] = [];
-    const distance = (left: SphereFrame, right: SphereFrame) => Math.hypot(
-      left.position[0] - right.position[0],
-      left.position[1] - right.position[1],
-      left.position[2] - right.position[2]
-    );
+    const projectedDistance = (
+      left: SphereFrame,
+      right: SphereFrame,
+      axis: 'tangent' | 'bitangent'
+    ) => {
+      const delta = [
+        right.position[0] - left.position[0],
+        right.position[1] - left.position[1],
+        right.position[2] - left.position[2]
+      ];
+      const leftProjection = Math.abs(dot(delta, left[axis]));
+      const rightProjection = Math.abs(dot(delta, right[axis]));
+      return (leftProjection + rightProjection) * 0.5;
+    };
 
     for (let row = 0; row < gridSize; row += 1) {
       for (let column = 0; column < gridSize; column += 1) {
@@ -186,13 +194,13 @@ describe('spherical terrain sampling', () => {
         if (column + 1 < gridSize) {
           const next = index + 1;
           const nextDimensions = getHorizonPatchCellDimensions(frames[next], gridSize, 430);
-          horizontalRatios.push(distance(frames[index], frames[next])
+          horizontalRatios.push(projectedDistance(frames[index], frames[next], 'tangent')
             / ((dimensions.x + nextDimensions.x) * 0.5 * GRID_COLUMN_WIDTH_SCALE));
         }
         if (row + 1 < gridSize) {
           const next = index + gridSize;
           const nextDimensions = getHorizonPatchCellDimensions(frames[next], gridSize, 430);
-          verticalRatios.push(distance(frames[index], frames[next])
+          verticalRatios.push(projectedDistance(frames[index], frames[next], 'bitangent')
             / ((dimensions.z + nextDimensions.z) * 0.5 * GRID_COLUMN_WIDTH_SCALE));
         }
       }

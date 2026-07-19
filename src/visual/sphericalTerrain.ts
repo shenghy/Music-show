@@ -193,15 +193,15 @@ export function createHorizonPatchFrames(gridSize: number, radius: number): Sphe
         u,
         v,
         hotspotDistance: v * Math.PI / 2,
-        cellWidth: Math.hypot(
-          right[0] - left[0],
-          right[1] - left[1],
-          right[2] - left[2]
+        cellWidth: Math.abs(
+          (right[0] - left[0]) * tangent[0]
+          + (right[1] - left[1]) * tangent[1]
+          + (right[2] - left[2]) * tangent[2]
         ) * 1.08,
-        cellDepth: Math.hypot(
-          upper[0] - lower[0],
-          upper[1] - lower[1],
-          upper[2] - lower[2]
+        cellDepth: Math.abs(
+          (upper[0] - lower[0]) * bitangent[0]
+          + (upper[1] - lower[1]) * bitangent[1]
+          + (upper[2] - lower[2]) * bitangent[2]
         ) * 1.08
       });
     }

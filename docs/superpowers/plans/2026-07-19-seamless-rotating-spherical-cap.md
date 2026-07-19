@@ -44,7 +44,7 @@ export function mapSquareToCircularDisk(x: number, y: number): Vec2Tuple {
 - [ ] **Step 2: Run RED:** `npx vitest run test/sphericalTerrain.test.ts`; expect rectangular-frame assertions to fail.
 - [ ] **Step 3: Update `getHorizonPatchGeometry`:** retain `surfaceWidth: 120` and `surfaceDepth: 96`, add `projectedRadius: 84` and derive the cap angle from `Math.asin(projectedRadius / radius)`.
 - [ ] **Step 4: Update `createHorizonPatchFrames`:** map each cell center with `mapSquareToConcentricDisk`, scale by `projectedRadius`, project with `sqrt(radius²-x²-z²)`, and retain `u/v` plus the existing tangent frame.
-- [ ] **Step 5: Update cell dimensions and orientation:** sample each cell's left/right and lower/upper sphere points, align its tangent with the horizontal neighbor delta, and store `cellWidth` / `cellDepth` at 108% of local neighbor distance. The existing global `0.9` column-width scale then yields about 97% effective coverage without long radial gaps.
+- [ ] **Step 5: Update cell dimensions and orientation:** sample each cell's left/right and lower/upper sphere points, align its tangent with the horizontal neighbor delta, derive the orthogonal bitangent, and project both neighbor deltas onto those real instance axes. Store the projected `cellWidth` / `cellDepth` at 108%; the existing global `0.9` scale then yields about 97% coverage without shear overlap.
 
 ```ts
 return {
