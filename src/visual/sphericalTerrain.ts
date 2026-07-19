@@ -31,6 +31,7 @@ export type SphereFrame = {
   readonly u: number;
   readonly v: number;
   readonly hotspotDistance: number;
+  readonly surfaceMask: 0 | 1;
   readonly cellWidth?: number;
   readonly cellDepth?: number;
 };
@@ -138,7 +139,8 @@ export function createSphereFrames(gridSize: number, radius: number): SphereFram
         bitangent,
         u,
         v,
-        hotspotDistance: polarAngle
+        hotspotDistance: polarAngle,
+        surfaceMask: 1
       });
     }
   }
@@ -151,35 +153,28 @@ export function createHorizonPatchFrames(gridSize: number, radius: number): Sphe
   validateSphereArguments(gridSize, radius);
   const geometry = getHorizonPatchGeometry(radius);
   const frames: SphereFrame[] = [];
-  const halfCell = 0.5 / gridSize;
+  const projectedStep = geometry.projectedRadius * 2 / gridSize;
+  const cellSize = projectedStep * 0.9;
 
   for (let depthIndex = 0; depthIndex < gridSize; depthIndex += 1) {
     const v = (depthIndex + 0.5) / gridSize;
 
     for (let widthIndex = 0; widthIndex < gridSize; widthIndex += 1) {
       const u = (widthIndex + 0.5) / gridSize;
-      const position = projectHorizonPoint(u, v, geometry);
-      const x = position[0];
-      const y = position[1];
-      const z = position[2];
+      const rawX = (u - 0.5) * geometry.projectedRadius * 2;
+      const rawZ = (v - 0.5) * geometry.projectedRadius * 2;
+      const projectedDistance = Math.hypot(rawX, rawZ);
+      const surfaceMask: 0 | 1 = projectedDistance <= geometry.projectedRadius ? 1 : 0;
+      const boundaryScale = projectedDistance > geometry.projectedRadius
+        ? (geometry.projectedRadius - Number.EPSILON * geometry.projectedRadius) / projectedDistance
+        : 1;
+      const x = rawX * boundaryScale;
+      const z = rawZ * boundaryScale;
+      const y = Math.sqrt(Math.max(0, radius * radius - x * x - z * z));
+      const position: Vec3Tuple = [x, y, z];
       const normal: Vec3Tuple = [x / radius, y / radius, z / radius];
-      const left = projectHorizonPoint(u - halfCell, v, geometry);
-      const right = projectHorizonPoint(u + halfCell, v, geometry);
-      const lower = projectHorizonPoint(u, v - halfCell, geometry);
-      const upper = projectHorizonPoint(u, v + halfCell, geometry);
-      let tangentX = right[0] - left[0];
-      let tangentY = right[1] - left[1];
-      let tangentZ = right[2] - left[2];
-      const tangentNormal = tangentX * normal[0] + tangentY * normal[1] + tangentZ * normal[2];
-      tangentX -= normal[0] * tangentNormal;
-      tangentY -= normal[1] * tangentNormal;
-      tangentZ -= normal[2] * tangentNormal;
-      const tangentLength = Math.hypot(tangentX, tangentY, tangentZ) || 1;
-      const tangent: Vec3Tuple = [
-        tangentX / tangentLength,
-        tangentY / tangentLength,
-        tangentZ / tangentLength
-      ];
+      const tangentLength = Math.hypot(normal[0], normal[1]) || 1;
+      const tangent: Vec3Tuple = [normal[1] / tangentLength, -normal[0] / tangentLength, 0];
       const bitangent: Vec3Tuple = [
         normal[1] * tangent[2] - normal[2] * tangent[1],
         normal[2] * tangent[0] - normal[0] * tangent[2],
@@ -193,16 +188,9 @@ export function createHorizonPatchFrames(gridSize: number, radius: number): Sphe
         u,
         v,
         hotspotDistance: v * Math.PI / 2,
-        cellWidth: Math.abs(
-          (right[0] - left[0]) * tangent[0]
-          + (right[1] - left[1]) * tangent[1]
-          + (right[2] - left[2]) * tangent[2]
-        ) * 1.08,
-        cellDepth: Math.abs(
-          (upper[0] - lower[0]) * bitangent[0]
-          + (upper[1] - lower[1]) * bitangent[1]
-          + (upper[2] - lower[2]) * bitangent[2]
-        ) * 1.08
+        surfaceMask,
+        cellWidth: cellSize,
+        cellDepth: cellSize
       });
     }
   }
@@ -222,18 +210,6 @@ export function getHorizonPatchCellDimensions(
     x: frame.cellWidth ?? cellSide * gap,
     z: frame.cellDepth ?? cellSide * gap
   };
-}
-
-function projectHorizonPoint(
-  u: number,
-  v: number,
-  geometry: HorizonPatchGeometry
-): Vec3Tuple {
-  const disk = mapSquareToCircularDisk((u - 0.5) * 2, (v - 0.5) * 2);
-  const x = disk[0] * geometry.projectedRadius;
-  const z = disk[1] * geometry.projectedRadius;
-  const y = Math.sqrt(Math.max(0, geometry.radius * geometry.radius - x * x - z * z));
-  return [x, y, z];
 }
 
 export function mapHorizonCoordinatesToNormal(u: number, v: number): Vec3Tuple {

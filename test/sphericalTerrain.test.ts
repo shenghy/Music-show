@@ -167,6 +167,24 @@ describe('spherical terrain sampling', () => {
     expect(denser.z).toBeLessThan(polar.z);
   });
 
+  it('keeps a regular projected lattice and masks cells outside the circular cap', () => {
+    const gridSize = 40;
+    const frames = createHorizonPatchFrames(gridSize, 430);
+    const centerRow = 20;
+    const left = frames[centerRow * gridSize + 18];
+    const center = frames[centerRow * gridSize + 19];
+    const right = frames[centerRow * gridSize + 20];
+
+    expect(frames).toHaveLength(gridSize * gridSize);
+    expect(frames[0].surfaceMask).toBe(0);
+    expect(center.surfaceMask).toBe(1);
+    expect(right.position[0] - center.position[0])
+      .toBeCloseTo(center.position[0] - left.position[0], 10);
+    expect(right.position[2]).toBeCloseTo(center.position[2], 10);
+    expect(right.cellWidth).toBeCloseTo(center.cellWidth!, 10);
+    expect(right.cellDepth).toBeCloseTo(center.cellDepth!, 10);
+  });
+
   it('makes triple-density cap columns approximately one over square-root-three as wide', () => {
     const previousFrames = createHorizonPatchFrames(92, 430);
     const denseFrames = createHorizonPatchFrames(160, 430);
@@ -180,7 +198,7 @@ describe('spherical terrain sampling', () => {
     expect(dense.z / previous.z).toBeCloseTo(expectedScale, 2);
   });
 
-  it('sizes circular-cap cells from local neighbor spacing without visible seams', () => {
+  it('keeps a visible gap between adjacent active circular-cap cells', () => {
     const gridSize = 24;
     const frames = createHorizonPatchFrames(gridSize, 430);
     const horizontalRatios: number[] = [];
@@ -204,13 +222,13 @@ describe('spherical terrain sampling', () => {
       for (let column = 0; column < gridSize; column += 1) {
         const index = row * gridSize + column;
         const dimensions = getHorizonPatchCellDimensions(frames[index], gridSize, 430);
-        if (column + 1 < gridSize) {
+        if (column + 1 < gridSize && frames[index].surfaceMask === 1 && frames[index + 1].surfaceMask === 1) {
           const next = index + 1;
           const nextDimensions = getHorizonPatchCellDimensions(frames[next], gridSize, 430);
           horizontalRatios.push(projectedDistance(frames[index], frames[next], 'tangent')
             / ((dimensions.x + nextDimensions.x) * 0.5 * GRID_COLUMN_WIDTH_SCALE));
         }
-        if (row + 1 < gridSize) {
+        if (row + 1 < gridSize && frames[index].surfaceMask === 1 && frames[index + gridSize].surfaceMask === 1) {
           const next = index + gridSize;
           const nextDimensions = getHorizonPatchCellDimensions(frames[next], gridSize, 430);
           verticalRatios.push(projectedDistance(frames[index], frames[next], 'bitangent')
@@ -220,8 +238,8 @@ describe('spherical terrain sampling', () => {
     }
 
     for (const ratio of [...horizontalRatios, ...verticalRatios]) {
-      expect(ratio).toBeGreaterThan(0.98);
-      expect(ratio).toBeLessThan(1.08);
+      expect(ratio).toBeGreaterThan(1.18);
+      expect(ratio).toBeLessThan(1.3);
     }
   });
 
