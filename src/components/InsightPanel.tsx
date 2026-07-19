@@ -129,6 +129,7 @@ export function InsightPanel({
               <option value="high">精细 · 319²</option>
             </select>
           </label>
+          <small className="control-hint">根据窗口自动控制实际密度</small>
         </div>
 
         <Toggle

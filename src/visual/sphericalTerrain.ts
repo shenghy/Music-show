@@ -2,6 +2,7 @@ import {
   sampleFrequencyRange,
   type TerrainSample
 } from './reactorTerrain';
+import { GPU_TERRAIN_APPEARANCE } from './gpuTerrain';
 
 export type Vec3Tuple = readonly [number, number, number];
 export type Vec2Tuple = readonly [number, number];
@@ -154,7 +155,7 @@ export function createHorizonPatchFrames(gridSize: number, radius: number): Sphe
   const geometry = getHorizonPatchGeometry(radius);
   const frames: SphereFrame[] = [];
   const projectedStep = geometry.projectedRadius * 2 / gridSize;
-  const cellSize = projectedStep * 0.9;
+  const cellSize = projectedStep * GPU_TERRAIN_APPEARANCE.frameCellCoverage;
 
   for (let depthIndex = 0; depthIndex < gridSize; depthIndex += 1) {
     const v = (depthIndex + 0.5) / gridSize;

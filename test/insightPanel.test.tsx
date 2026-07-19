@@ -16,6 +16,22 @@ const presetProps = {
 };
 
 describe('sound terrain console', () => {
+  it('explains that effective density adapts to the viewport', () => {
+    const html = renderToStaticMarkup(
+      <InsightPanel
+        {...presetProps}
+        insight={{
+          title: '', artist: '', lyrics: '', summary: '', theme: 'abstract', confidence: 0, source: 'fallback'
+        }}
+        settings={defaultSettings}
+        onSettingsChange={() => undefined}
+        onResetSettings={() => undefined}
+      />
+    );
+
+    expect(html).toContain('根据窗口自动控制实际密度');
+  });
+
   it('shows the exact triple-density column counts', () => {
     const html = renderToStaticMarkup(
       <InsightPanel

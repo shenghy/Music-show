@@ -16,16 +16,9 @@ import {
   mixBassImpactColor,
   mixImpactMusicStrength,
   readBassImpactWave,
-  sampleBassGridColorCrest,
-  sampleBassGridWave,
   sampleBassImpactEnvelope,
-  sampleEllipticalDistance,
-  sampleImpactHeightVariation,
-  selectBassImpactIndex,
   writeBassImpactWaves,
-  type BassImpactProfile,
   type BassImpactEnvelope,
-  type BassGridWaveSample,
   type BassImpactWave
 } from './bassImpact';
 import {
@@ -59,11 +52,7 @@ import {
   writePulseGradientAttributes
 } from './gridAppearance';
 import { NIGHT_SKY_CAPACITY, createNightStarSeed } from './nightSky';
-import {
-  IMPACT_TINT_RESPONSE,
-  selectImpactTintColor
-} from './impactTint';
-import { dampTerrainValue, type TerrainSample } from './reactorTerrain';
+import { IMPACT_TINT_RESPONSE } from './impactTint';
 import {
   GRID_THEMES,
   mixThemeGradient,
@@ -72,26 +61,13 @@ import {
   resolveReactorTheme
 } from './reactorThemes';
 import {
-  advanceCompactResonanceEnergy,
   createGridMotionSeed,
-  isInsideImpactResonance,
-  sampleAccumulatedResonanceMultiplier,
-  sampleBassDrumhead,
-  sampleCompactResonanceWeight,
-  sampleImpactResonanceEnvelope,
-  sampleLocalGridPulse,
-  sampleResonanceFrameDelta,
-  sampleResonanceSparseWeight,
-  scaleImpactLift,
-  writeLocalPulseNeighborhood,
-  type GridMotionSeed
+  sampleBassDrumhead
 } from './musicGridMotion';
 import {
   advanceTreblePulse,
-  applyTreblePeakLift,
   createTreblePulseState,
   sampleTreblePeakEnvelope,
-  selectTreblePeakIndices,
   type TreblePeakEnvelope,
   type TreblePulseDecision
 } from './treblePulse';
@@ -99,10 +75,18 @@ import {
   createHorizonPatchFrames,
   getHorizonPatchCellDimensions,
   getHorizonPatchGeometry,
-  mapSphericalTerrainSample,
-  type SphereFrame,
-  type SphericalTerrainInput
+  type SphereFrame
 } from './sphericalTerrain';
+import {
+  GPU_TERRAIN_IMPACT_TEXELS_PER_WAVE,
+  GPU_TERRAIN_IMPACT_WAVES,
+  capGridDensity,
+  clearGpuImpactTextureData,
+  createGpuImpactTextureData,
+  getGpuTerrainRenderConfig,
+  resolveViewportGridDensity,
+  writeGpuImpactWave
+} from './gpuTerrain';
 
 type ParticleDirectorOptions = {
   mount: HTMLElement;
@@ -120,9 +104,22 @@ type GradientTerrainUniforms = {
   flowSpeed: { value: number };
   interiorLight: { value: number };
   coreColor: { value: THREE.Color };
+} & GpuTerrainUniforms;
+
+type GpuTerrainUniforms = {
+  terrainTime: { value: number };
+  audioBass: { value: number };
+  audioMid: { value: number };
+  audioTreble: { value: number };
+  audioBeat: { value: number };
+  terrainSensitivity: { value: number };
+  terrainHeightScale: { value: number };
+  terrainMotionSpeed: { value: number };
+  impactData: { value: THREE.DataTexture };
+  impactWaveCount: { value: number };
 };
 
-type InnerTerrainUniforms = {
+type InnerTerrainUniforms = GpuTerrainUniforms & {
   interiorLight: { value: number };
   coreColor: { value: THREE.Color };
 };
@@ -143,10 +140,6 @@ const PLANET_CENTER_Y = 2 - PLANET_RADIUS;
 const HORIZON_GEOMETRY = getHorizonPatchGeometry(PLANET_RADIUS);
 const SURFACE_OFFSET = 0.035;
 const TOP_LIGHT_CONFIG = { color: 0x77bfff, intensity: 2.4 } as const;
-
-type MutableSphericalTerrainInput = {
-  -readonly [Key in keyof SphericalTerrainInput]: SphericalTerrainInput[Key];
-};
 
 export type HorizonCameraRig = {
   azimuth: number;
@@ -215,27 +208,29 @@ export function getGridColumnProportions() {
 }
 
 export function getGlassGridRenderConfig() {
+  const gpuConfig = getGpuTerrainRenderConfig();
   return {
     terrainMeshes: 2,
     passes: 2,
-    dynamicGlowAttributes: 5,
+    dynamicGlowAttributes: 0,
+    staticGpuAttributes: gpuConfig.staticInstanceAttributes.length,
+    instanceMatrixUsage: gpuConfig.instanceMatrixUsage,
+    perFrameColumnLoops: gpuConfig.perFrameColumnLoops,
+    perFrameMatrixBytes: gpuConfig.perFrameMatrixBytes,
+    perFrameColorBytes: gpuConfig.perFrameColorBytes,
+    impactTransport: 'float-texture',
+    impactWaveCapacity: gpuConfig.impactWaveCapacity,
     pulseColorSource: ['pulseColorStart', 'pulseColorEnd'],
     pulseColorAttributeComponents: 6,
     pulseColorUpdate: 'settingsOrTerrainRebuild',
     perFramePulseColorAllocations: 0,
     impactLiftMultiplier: 2,
     resonanceFocusDistribution: [0.8, 0.2],
-    resonanceDurationBeats: 4,
-    resonanceFocusLifetime: 'latestImpactOrTerrainRebuild',
+    resonanceFocusLifetime: 'activeGpuImpact',
     resonanceCoreRadius: 0.5,
-    resonanceMaximumMusicMultiplier: 3,
-    resonanceEnergyReleaseBeats: 2.5,
-    resonanceEnergyReset: 'latestImpactOrTerrainRebuild',
-    resonanceEnergyInput: 'postNeighborhoodPulse',
-    resonanceTailGate: 'storedEnergyOnly',
-    resonanceDeltaSource: 'elapsedTimeWithoutMinimumClamp',
-    resonanceGainStage: 'afterNeighborhoodPropagation',
-    preallocatedResonanceArrays: 2,
+    resonanceEnergyInput: 'audioUniforms',
+    resonanceGainStage: 'gpuVertexShader',
+    preallocatedResonanceArrays: 0,
     perFrameAccumulationAllocations: 0,
     perFrameResonanceAllocations: 0,
     shellDepthWrite: false,
@@ -252,7 +247,8 @@ export function getGlassGridRenderConfig() {
     impactColorLifetime: 'currentCrestOnly',
     retainedImpactTint: false,
     colorBandColumns: [2, 4],
-    heightSamplingUnchanged: true,
+    heightSampling: 'gpuVertexShader',
+    fullGridCpuUpdates: 0,
     sceneThemeSource: 'semanticOrFullSceneSelection',
     gridThemeSource: 'manualOrSemanticSelection',
     gridOnlyThemes: ['black', 'techGreen'],
@@ -409,17 +405,9 @@ export class ParticleDirector {
   private localMotionWeights = new Float32Array();
   private localMotionPhases = new Float32Array();
   private localMotionBandMixes = new Float32Array();
-  private localPulseSource = new Float32Array();
-  private localPulseNeighborhood = new Float32Array();
-  private resonanceInside = new Uint8Array();
-  private resonanceCoreWeight = new Float32Array();
-  private resonanceEnergy = new Float32Array();
-  private resonanceStartedAt = -1;
-  private resonanceBeatInterval = 0.62;
-  private resonanceInsideFraction = 0;
-  private readonly localMotionSeed: GridMotionSeed = { weight: 0, phase: 0, bandMix: 0 };
   private gridSize = 0;
   private effectiveDensity: GridDensity;
+  private performanceDensity: GridDensity;
   private settings: AppSettings;
   private currentSceneTheme: ReactorTheme;
   private currentGridTheme: GridTheme;
@@ -430,21 +418,6 @@ export class ParticleDirector {
   private readonly orientation = new THREE.Quaternion();
   private readonly basisMatrix = new THREE.Matrix4();
   private readonly color = new THREE.Color();
-  private readonly sampleInput: MutableSphericalTerrainInput = {
-    u: 0,
-    v: 0,
-    normal: [0, 1, 0],
-    elapsed: 0,
-    bass: 0,
-    mid: 0,
-    treble: 0,
-    spectrum: [],
-    sensitivity: 1,
-    responseRadius: 0.85,
-    motionSpeed: 1,
-    ripplesEnabled: true
-  };
-  private readonly sample: TerrainSample = { height: 0, bassLift: 0, midLift: 0, sparkle: 0 };
   private readonly resizeObserver: ResizeObserver;
   private readonly sparks: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>;
   private readonly fireworkParticles: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>;
@@ -485,9 +458,6 @@ export class ParticleDirector {
   private readonly treblePeakCenters = new Int32Array(MAX_TREBLE_PEAKS);
   private readonly treblePeakStartTimes = new Float64Array(MAX_TREBLE_PEAKS);
   private readonly treblePeakEnergies = new Float32Array(MAX_TREBLE_PEAKS);
-  private readonly selectedTreblePeaks = new Int32Array(4);
-  private treblePeakLift = new Float32Array();
-  private treblePeakWeights = new Float32Array();
   private readonly haloDummy = new THREE.Object3D();
   private readonly haloAxis = new THREE.Vector3(0, 0, 1);
   private readonly haloNormal = new THREE.Vector3();
@@ -524,9 +494,6 @@ export class ParticleDirector {
     MAX_BASS_IMPACTS * BASS_IMPACT_MAX_WAVES * BASS_IMPACT_WAVE_STRIDE
   );
   private readonly bassImpactTriggerBass = new Float32Array(MAX_BASS_IMPACTS);
-  private readonly bassImpactProfile: BassImpactProfile = {
-    duration: 0.9, radiusScale: 0.3, bandScale: 1, secondaryDelay: 0.09
-  };
   private readonly bassImpactWaveSample: BassImpactWave = {
     axisX: 1,
     axisY: 1,
@@ -550,22 +517,20 @@ export class ParticleDirector {
   private readonly bassImpactBeamGeometry: THREE.CylinderGeometry;
   private readonly bassImpactBeams: THREE.Mesh<THREE.CylinderGeometry, THREE.ShaderMaterial>[];
   private readonly bassImpactLights: THREE.PointLight[];
-  private bassImpactWeights = new Float32Array();
-  private bassImpactLift = new Float32Array();
-  private bassImpactPrimary = new Float32Array();
-  private bassImpactSecondary = new Float32Array();
-  private impactGlow = new Float32Array();
-  private impactTint = new Float32Array();
-  private pulseGlow = new Float32Array();
   private pulseColorStart = new Float32Array();
   private pulseColorEnd = new Float32Array();
-  private bassImpactPrimaryColors = new Uint32Array();
-  private bassImpactSecondaryColors = new Uint32Array();
-  private readonly bassGridWaveSample: BassGridWaveSample = { lift: 0, primary: 0, secondary: 0, glow: 0 };
-  private readonly bassGridColorSample: BassGridWaveSample = { lift: 0, primary: 0, secondary: 0, glow: 0 };
   private readonly bassBeamAxis = new THREE.Vector3(0, 1, 0);
   private readonly bassImpactNormal = new THREE.Vector3();
-  private readonly impactTintColor = new THREE.Color();
+  private readonly gpuImpactData = createGpuImpactTextureData();
+  private readonly gpuImpactTexture = new THREE.DataTexture(
+    this.gpuImpactData,
+    GPU_TERRAIN_IMPACT_TEXELS_PER_WAVE,
+    GPU_TERRAIN_IMPACT_WAVES,
+    THREE.RGBAFormat,
+    THREE.FloatType
+  );
+  private gpuTerrainUniforms!: GpuTerrainUniforms;
+  private gpuImpactSurfaceGlow = 0;
   private sparkCursor = 0;
   private fireworkCursor = 0;
   private treblePeakCursor = 0;
@@ -579,7 +544,11 @@ export class ParticleDirector {
   constructor({ mount, settings }: ParticleDirectorOptions) {
     this.mount = mount;
     this.settings = settings;
-    this.effectiveDensity = settings.gridDensity;
+    this.performanceDensity = settings.gridDensity;
+    this.effectiveDensity = resolveViewportGridDensity(
+      settings.gridDensity,
+      mount.clientWidth || 1
+    );
     this.currentSceneTheme = resolveReactorTheme(settings.reactorTheme, settings.defaultTheme);
     this.currentGridTheme = resolveGridTheme(settings.reactorTheme, settings.defaultTheme);
     this.renderer = new THREE.WebGLRenderer({
@@ -591,6 +560,10 @@ export class ParticleDirector {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.18;
     this.renderer.shadowMap.enabled = false;
+    this.gpuImpactTexture.minFilter = THREE.NearestFilter;
+    this.gpuImpactTexture.magFilter = THREE.NearestFilter;
+    this.gpuImpactTexture.generateMipmaps = false;
+    this.gpuImpactTexture.needsUpdate = true;
 
     const renderPass = new RenderPass(this.scene, this.camera);
     this.bloomPass = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.9, 0.55, 0.22);
@@ -693,7 +666,11 @@ export class ParticleDirector {
       this.clearFireworkParticles();
     }
     if (densityChanged) {
-      this.effectiveDensity = settings.gridDensity;
+      this.performanceDensity = settings.gridDensity;
+      this.effectiveDensity = resolveViewportGridDensity(
+        settings.gridDensity,
+        this.mount.clientWidth || 1
+      );
       this.pixelRatio = Math.min(this.pixelRatio, this.targetPixelRatio());
       this.rebuildTerrain(this.effectiveDensity);
       this.resize();
@@ -704,7 +681,6 @@ export class ParticleDirector {
 
   update(features: AudioFeatures, elapsedTime: number, insight: SongInsight): void {
     const frameStart = performance.now();
-    const resonanceDelta = sampleResonanceFrameDelta(elapsedTime, this.lastElapsed);
     const rotationDelta = getPlanetRotationFrameDelta(elapsedTime, this.lastElapsed);
     const delta = Math.min(0.05, Math.max(1 / 240, elapsedTime - this.lastElapsed || 1 / 60));
     this.lastElapsed = elapsedTime;
@@ -720,176 +696,10 @@ export class ParticleDirector {
     }
 
     const sensitivity = this.settings.sensitivity * this.settings.visualIntensity;
-    this.sampleInput.elapsed = elapsedTime;
-    this.sampleInput.bass = 0;
-    this.sampleInput.mid = features.midEnergy;
-    this.sampleInput.treble = features.trebleEnergy;
-    this.sampleInput.spectrum = features.frequencyBins;
-    this.sampleInput.sensitivity = sensitivity;
-    this.sampleInput.responseRadius = this.settings.responseRadius;
-    this.sampleInput.motionSpeed = this.settings.motionSpeed;
-    this.sampleInput.ripplesEnabled = false;
     this.updateTreblePeaks(features, elapsedTime);
     const bassImpactFlash = this.updateBassImpacts(features, elapsedTime);
-    const bassStrength = clampFinite(features.bassEnergy * sensitivity, 0, 1);
-    const resonanceEnvelope = this.resonanceStartedAt >= 0
-      ? sampleImpactResonanceEnvelope(
-        elapsedTime - this.resonanceStartedAt,
-        this.resonanceBeatInterval
-      )
-      : 0;
-    const resonanceMusicEnergy = Math.max(features.midEnergy, features.trebleEnergy);
-    for (let index = 0; index < this.frames.length; index += 1) {
-      this.localMotionSeed.weight = this.localMotionWeights[index];
-      this.localMotionSeed.phase = this.localMotionPhases[index];
-      this.localMotionSeed.bandMix = this.localMotionBandMixes[index];
-      const insideResonance = this.resonanceInside[index] === 1;
-      const resonanceSparseWeight = sampleResonanceSparseWeight(
-        this.localMotionWeights[index],
-        insideResonance,
-        this.resonanceInsideFraction,
-        resonanceEnvelope
-      );
-      const basePulse = sampleLocalGridPulse(
-        this.localMotionSeed,
-        features.midEnergy * sensitivity,
-        features.trebleEnergy * sensitivity,
-        elapsedTime * this.settings.motionSpeed,
-        resonanceSparseWeight,
-        1
-      );
-      this.localPulseSource[index] = basePulse;
-    }
-    writeLocalPulseNeighborhood(
-      this.localPulseSource,
-      this.gridSize,
-      elapsedTime * this.settings.motionSpeed,
-      this.localPulseNeighborhood
-    );
-    let maxImpactGlow = 0;
-    let maxPulseGlow = 0;
-    let pulseTopGlowCount = 0;
-    for (let index = 0; index < this.frames.length; index += 1) {
-      const frame = this.frames[index];
-      const nextResonanceEnergy = advanceCompactResonanceEnergy(
-        this.resonanceEnergy[index],
-        this.resonanceCoreWeight[index] * resonanceEnvelope,
-        this.localPulseNeighborhood[index],
-        resonanceDelta,
-        this.resonanceBeatInterval
-      );
-      this.resonanceEnergy[index] = nextResonanceEnergy;
-      const resonanceAmplitude = sampleAccumulatedResonanceMultiplier(
-        nextResonanceEnergy,
-        this.localMotionWeights[index],
-        this.localMotionPhases[index],
-        elapsedTime * this.settings.motionSpeed,
-        resonanceMusicEnergy
-      );
-      const localPulseHeight = Math.min(
-        3,
-        this.localPulseNeighborhood[index] * resonanceAmplitude
-      );
-      const localPulseGlow = clampFinite(localPulseHeight, 0, 1);
-      this.pulseGlow[index] = localPulseGlow;
-      maxPulseGlow = Math.max(maxPulseGlow, localPulseGlow);
-      this.sampleInput.u = frame.u;
-      this.sampleInput.v = frame.v;
-      this.sampleInput.normal = frame.normal;
-      this.sampleInput.precomputedHotspotDistance = frame.hotspotDistance;
-      mapSphericalTerrainSample(this.sampleInput, this.sample);
-      const baseTargetHeight = Math.min(GRID_MAX_HEIGHT, getUniformGridBaseHeight(elapsedTime)
-        + this.drumheadWeights[index] * bassStrength * 3.2 * this.settings.terrainHeight
-        + localPulseHeight * VISUAL_RESPONSE.localStretch * this.settings.terrainHeight
-        + this.treblePeakLift[index]);
-      const targetHeight = Math.min(
-        GRID_MAX_HEIGHT,
-        baseTargetHeight + scaleImpactLift(this.bassImpactLift[index], this.settings.terrainHeight)
-      );
-      const height = dampTerrainValue(this.heights[index] ?? 0.24, targetHeight, delta);
-      this.heights[index] = height;
-      this.sparkleWeights[index] = clampFinite(
-        this.sample.sparkle,
-        0,
-        1
-      );
-
-      this.dummy.position.set(
-        frame.position[0] + frame.normal[0] * SURFACE_OFFSET,
-        frame.position[1] + frame.normal[1] * SURFACE_OFFSET,
-        frame.position[2] + frame.normal[2] * SURFACE_OFFSET
-      );
-      this.dummy.quaternion.fromArray(this.orientations, index * 4);
-      this.dummy.scale.set(this.cellWidthsX[index], height, this.cellWidthsZ[index]);
-      this.dummy.updateMatrix();
-      this.terrain.setMatrixAt(index, this.dummy.matrix);
-
-      const heightGlow = Math.min(1, height / 9);
-      const colorAmount = clampFinite(
-        0.24
-          + heightGlow * 0.29
-          + this.sparkleWeights[index] * 0.32,
-        0,
-        1
-      );
-      this.color.setHex(mixThemeGradient(this.currentGridTheme, colorAmount));
-      const primaryImpact = this.bassImpactPrimary[index];
-      const secondaryImpact = this.bassImpactSecondary[index];
-      const impactTint = selectImpactTintColor(
-        this.bassImpactPrimaryColors[index],
-        primaryImpact,
-        this.bassImpactSecondaryColors[index],
-        secondaryImpact
-      );
-      const tintOffset = index * 3;
-      if (impactTint !== 0) {
-        this.impactTintColor.setHex(impactTint);
-        this.impactTint[tintOffset] = this.impactTintColor.r;
-        this.impactTint[tintOffset + 1] = this.impactTintColor.g;
-        this.impactTint[tintOffset + 2] = this.impactTintColor.b;
-      } else {
-        this.impactTint[tintOffset] = 0;
-        this.impactTint[tintOffset + 1] = 0;
-        this.impactTint[tintOffset + 2] = 0;
-      }
-      maxImpactGlow = Math.max(maxImpactGlow, this.impactGlow[index]);
-      this.terrain.setColorAt(index, this.color);
-      if (
-        this.localPulseSource[index] > 0.38
-        && pulseTopGlowCount < MAX_PULSE_TOP_GLOWS
-      ) {
-        const glow = Math.min(PULSE_LIGHT_RESPONSE.topGlowMax, this.localPulseSource[index]);
-        this.pulseGlowColor.copy(this.pulseGlowStartColor).lerp(this.pulseGlowEndColor, 0.48);
-        this.pulseGlowColor.multiplyScalar(0.55 + glow * 0.65);
-        this.dummy.position.set(
-          frame.position[0] + frame.normal[0] * (SURFACE_OFFSET + height + 0.16),
-          frame.position[1] + frame.normal[1] * (SURFACE_OFFSET + height + 0.16),
-          frame.position[2] + frame.normal[2] * (SURFACE_OFFSET + height + 0.16)
-        );
-        this.dummy.quaternion.identity();
-        this.dummy.scale.setScalar(0.16 + glow * 0.36);
-        this.dummy.updateMatrix();
-        this.pulseTopGlows.setMatrixAt(pulseTopGlowCount, this.dummy.matrix);
-        this.pulseTopGlows.setColorAt(pulseTopGlowCount, this.pulseGlowColor);
-        pulseTopGlowCount += 1;
-      }
-    }
-
-    this.terrain.instanceMatrix.needsUpdate = true;
-    if (this.terrain.instanceColor) {
-      this.terrain.instanceColor.needsUpdate = true;
-    }
-    (this.terrain.geometry.getAttribute('impactGlow') as THREE.InstancedBufferAttribute).needsUpdate = true;
-    (this.terrain.geometry.getAttribute('impactTint') as THREE.InstancedBufferAttribute).needsUpdate = true;
-    (this.terrain.geometry.getAttribute('pulseGlow') as THREE.InstancedBufferAttribute).needsUpdate = true;
-    this.pulseTopGlows.count = pulseTopGlowCount;
-    this.pulseTopGlows.visible = pulseTopGlowCount > 0;
-    if (pulseTopGlowCount > 0) {
-      this.pulseTopGlows.instanceMatrix.needsUpdate = true;
-      if (this.pulseTopGlows.instanceColor) {
-        this.pulseTopGlows.instanceColor.needsUpdate = true;
-      }
-    }
+    const maxPulseGlow = this.updateGpuPulseTopGlows(features, elapsedTime, sensitivity);
+    const maxImpactGlow = this.gpuImpactSurfaceGlow;
     this.updateTrebleHalos(elapsedTime);
     this.updateSparks(features, delta, elapsedTime);
     this.updateFireworkParticles(delta);
@@ -897,6 +707,14 @@ export class ParticleDirector {
     const gradientUniforms = this.terrain.material.userData.gradientUniforms as GradientTerrainUniforms;
     gradientUniforms.time.value = elapsedTime;
     gradientUniforms.tempo.value = 0.25 + features.beatPulse * 0.75;
+    this.gpuTerrainUniforms.terrainTime.value = elapsedTime;
+    this.gpuTerrainUniforms.audioBass.value = clampFinite(features.bassEnergy, 0, 1);
+    this.gpuTerrainUniforms.audioMid.value = clampFinite(features.midEnergy, 0, 1);
+    this.gpuTerrainUniforms.audioTreble.value = clampFinite(features.trebleEnergy, 0, 1);
+    this.gpuTerrainUniforms.audioBeat.value = clampFinite(features.beatPulse, 0, 1);
+    this.gpuTerrainUniforms.terrainSensitivity.value = sensitivity;
+    this.gpuTerrainUniforms.terrainHeightScale.value = this.settings.terrainHeight;
+    this.gpuTerrainUniforms.terrainMotionSpeed.value = this.settings.motionSpeed;
     const interiorLight = sampleInteriorTransmission(features.bassEnergy, features.volume);
     gradientUniforms.interiorLight.value = interiorLight;
     const innerUniforms = this.terrainInner.material.uniforms as InnerTerrainUniforms;
@@ -980,6 +798,7 @@ export class ParticleDirector {
     }
     this.bloomPass.dispose();
     this.composer.dispose();
+    this.gpuImpactTexture.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
@@ -1009,23 +828,15 @@ export class ParticleDirector {
     this.gridSize = getGridSizeForDensity(density);
     this.frames = createHorizonPatchFrames(this.gridSize, PLANET_RADIUS);
     const count = this.frames.length;
+    const gridUv = new Float32Array(count * 2);
+    const surfaceMask = new Float32Array(count);
+    const motionSeedAttributes = new Float32Array(count * 3);
+    const drumheadWeightAttributes = new Float32Array(count);
     this.heights = new Float32Array(count);
-    this.heights.fill(0.24);
+    this.heights.fill(GRID_BASE_HEIGHT);
     this.sparkleWeights = new Float32Array(count);
-    this.treblePeakLift = new Float32Array(count);
-    this.treblePeakWeights = new Float32Array(count);
-    this.bassImpactWeights = new Float32Array(count);
-    this.bassImpactWeights.fill(1);
-    this.bassImpactLift = new Float32Array(count);
-    this.bassImpactPrimary = new Float32Array(count);
-    this.bassImpactSecondary = new Float32Array(count);
-    this.impactGlow = new Float32Array(count);
-    this.impactTint = new Float32Array(count * 3);
-    this.pulseGlow = new Float32Array(count);
     this.pulseColorStart = new Float32Array(count * 3);
     this.pulseColorEnd = new Float32Array(count * 3);
-    this.bassImpactPrimaryColors = new Uint32Array(count);
-    this.bassImpactSecondaryColors = new Uint32Array(count);
     this.cellWidthsX = new Float32Array(count);
     this.cellWidthsZ = new Float32Array(count);
     this.orientations = new Float32Array(count * 4);
@@ -1033,44 +844,38 @@ export class ParticleDirector {
     this.localMotionWeights = new Float32Array(count);
     this.localMotionPhases = new Float32Array(count);
     this.localMotionBandMixes = new Float32Array(count);
-    this.localPulseSource = new Float32Array(count);
-    this.localPulseNeighborhood = new Float32Array(count);
-    this.resonanceInside = new Uint8Array(count);
-    this.resonanceCoreWeight = new Float32Array(count);
-    this.resonanceEnergy = new Float32Array(count);
-    this.resonanceStartedAt = -1;
-    this.resonanceInsideFraction = 0;
+    clearGpuImpactTextureData(this.gpuImpactData);
+    if (this.gpuTerrainUniforms) {
+      this.gpuTerrainUniforms.impactWaveCount.value = 0;
+    }
+    this.gpuImpactTexture.needsUpdate = true;
     const geometry = new THREE.BoxGeometry(1, 1, 1);
     geometry.translate(0, 0.5, 0);
+    geometry.setAttribute('gridUv', new THREE.InstancedBufferAttribute(gridUv, 2));
+    geometry.setAttribute('surfaceMask', new THREE.InstancedBufferAttribute(surfaceMask, 1));
+    geometry.setAttribute('motionSeed', new THREE.InstancedBufferAttribute(motionSeedAttributes, 3));
     geometry.setAttribute(
-      'impactGlow',
-      new THREE.InstancedBufferAttribute(this.impactGlow, 1).setUsage(THREE.DynamicDrawUsage)
-    );
-    geometry.setAttribute(
-      'impactTint',
-      new THREE.InstancedBufferAttribute(this.impactTint, 3).setUsage(THREE.DynamicDrawUsage)
-    );
-    geometry.setAttribute(
-      'pulseGlow',
-      new THREE.InstancedBufferAttribute(this.pulseGlow, 1).setUsage(THREE.DynamicDrawUsage)
+      'drumheadWeight',
+      new THREE.InstancedBufferAttribute(drumheadWeightAttributes, 1)
     );
     geometry.setAttribute(
       'pulseColorStart',
-      new THREE.InstancedBufferAttribute(this.pulseColorStart, 3).setUsage(THREE.DynamicDrawUsage)
+      new THREE.InstancedBufferAttribute(this.pulseColorStart, 3).setUsage(THREE.StaticDrawUsage)
     );
     geometry.setAttribute(
       'pulseColorEnd',
-      new THREE.InstancedBufferAttribute(this.pulseColorEnd, 3).setUsage(THREE.DynamicDrawUsage)
+      new THREE.InstancedBufferAttribute(this.pulseColorEnd, 3).setUsage(THREE.StaticDrawUsage)
     );
     this.writePulseColors(geometry);
-    const material = createGradientTerrainMaterial(this.currentGridTheme);
+    this.gpuTerrainUniforms = createGpuTerrainUniforms(this.gpuImpactTexture);
+    const material = createGradientTerrainMaterial(this.currentGridTheme, this.gpuTerrainUniforms);
     this.terrain = new THREE.InstancedMesh(geometry, material, count);
-    this.terrain.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.terrain.instanceMatrix.setUsage(THREE.StaticDrawUsage);
     this.terrain.frustumCulled = false;
     this.terrain.renderOrder = 2;
     this.terrainInner = new THREE.InstancedMesh(
       geometry,
-      createInnerTerrainMaterial(this.currentGridTheme),
+      createInnerTerrainMaterial(this.currentGridTheme, this.gpuTerrainUniforms),
       count
     );
     this.terrainInner.instanceMatrix = this.terrain.instanceMatrix;
@@ -1079,14 +884,25 @@ export class ParticleDirector {
     for (let index = 0; index < count; index += 1) {
       const frame = this.frames[index];
       const motionSeed = createGridMotionSeed(index);
+      const uvOffset = index * 2;
+      const seedOffset = index * 3;
+      gridUv[uvOffset] = frame.u;
+      gridUv[uvOffset + 1] = frame.v;
+      surfaceMask[index] = frame.surfaceMask;
+      motionSeedAttributes[seedOffset] = motionSeed.weight;
+      motionSeedAttributes[seedOffset + 1] = motionSeed.phase;
+      motionSeedAttributes[seedOffset + 2] = motionSeed.bandMix;
       this.drumheadWeights[index] = sampleBassDrumhead(
         (frame.u - 0.5) * 2,
         (frame.v - 0.5) * 2,
         1
       );
+      drumheadWeightAttributes[index] = this.drumheadWeights[index];
       this.localMotionWeights[index] = motionSeed.weight;
       this.localMotionPhases[index] = motionSeed.phase;
       this.localMotionBandMixes[index] = motionSeed.bandMix;
+      this.sparkleWeights[index] = frame.surfaceMask
+        * clampFinite(motionSeed.bandMix * 0.58 + motionSeed.weight * 0.42, 0, 1);
       const dimensions = getHorizonPatchCellDimensions(frame, this.gridSize, PLANET_RADIUS);
       this.cellWidthsX[index] = dimensions.x * GRID_COLUMN_WIDTH_SCALE;
       this.cellWidthsZ[index] = dimensions.z * GRID_COLUMN_WIDTH_SCALE;
@@ -1101,7 +917,11 @@ export class ParticleDirector {
         frame.position[2] + frame.normal[2] * SURFACE_OFFSET
       );
       this.dummy.quaternion.fromArray(this.orientations, index * 4);
-      this.dummy.scale.set(this.cellWidthsX[index], this.heights[index], this.cellWidthsZ[index]);
+      this.dummy.scale.set(
+        this.cellWidthsX[index] * frame.surfaceMask,
+        1,
+        this.cellWidthsZ[index] * frame.surfaceMask
+      );
       this.dummy.updateMatrix();
       this.terrain.setMatrixAt(index, this.dummy.matrix);
       this.color.setHex(mixThemeGradient(
@@ -1110,6 +930,7 @@ export class ParticleDirector {
       ));
       this.terrain.setColorAt(index, this.color);
     }
+    this.terrain.instanceMatrix.needsUpdate = true;
     this.terrainInner.instanceColor = this.terrain.instanceColor;
     this.planetGroup.add(this.terrainInner, this.terrain);
     this.clearTreblePeaks();
@@ -1229,12 +1050,8 @@ export class ParticleDirector {
   }
 
   private updateBassImpacts(features: AudioFeatures, elapsed: number): number {
-    this.bassImpactLift.fill(0);
-    this.bassImpactPrimary.fill(0);
-    this.bassImpactSecondary.fill(0);
-    this.impactGlow.fill(0);
-    this.bassImpactPrimaryColors.fill(0);
-    this.bassImpactSecondaryColors.fill(0);
+    clearGpuImpactTextureData(this.gpuImpactData);
+    let gpuWaveCount = 0;
     let maxFlash = 0;
 
     for (let slot = 0; slot < MAX_BASS_IMPACTS; slot += 1) {
@@ -1309,7 +1126,13 @@ export class ParticleDirector {
         frame.position[1] + frame.normal[1] * (surfaceDistance + 0.8),
         frame.position[2] + frame.normal[2] * (surfaceDistance + 0.8)
       );
-      const surfaceGlow = this.writeBassSurfaceWave(slot, impactAge, musicStrength);
+      gpuWaveCount = this.writeGpuImpactWaves(
+        slot,
+        impactAge,
+        musicStrength,
+        gpuWaveCount
+      );
+      const surfaceGlow = this.gpuImpactSurfaceGlow;
       light.intensity = this.bassImpactEnvelope.flash * 34
         + surfaceGlow * (4.5 + musicStrength * 7.5);
       light.visible = light.intensity > 0.02;
@@ -1325,14 +1148,7 @@ export class ParticleDirector {
       this.tempoDecision
     );
     if (this.settings.ripplesEnabled && decision.trigger) {
-      const center = selectBassImpactIndex(
-        this.bassImpactWeights,
-        this.gridSize,
-        decision.state.beatIndex * 37,
-        this.bassImpactCenters,
-        Math.max(5, this.gridSize * 0.12),
-        { minU: 0.2, maxU: 0.8, minV: 0.48, maxV: 0.72 }
-      );
+      const center = this.selectBoundedBassImpactIndex(decision.state.beatIndex * 37);
       if (center >= 0) {
         const slot = this.bassImpactCursor;
         this.bassImpactCursor = (this.bassImpactCursor + 1) % MAX_BASS_IMPACTS;
@@ -1354,18 +1170,6 @@ export class ParticleDirector {
         );
         this.bassImpactWaveCounts[slot] = waveCount;
         this.bassImpactWaveDurations[slot] = profile.duration;
-        const primaryWave = readBassImpactWave(
-          this.bassImpactWaves,
-          0,
-          waveOffset,
-          this.bassImpactWaveSample
-        );
-        this.captureImpactResonance(
-          center,
-          primaryWave,
-          elapsed,
-          decision.beatInterval
-        );
         const lastWave = readBassImpactWave(
           this.bassImpactWaves,
           waveCount - 1,
@@ -1380,64 +1184,59 @@ export class ParticleDirector {
         this.bassImpactLights[slot].color.setHex(ringColor);
       }
     }
+    this.gpuTerrainUniforms.impactWaveCount.value = gpuWaveCount;
+    this.gpuImpactTexture.needsUpdate = true;
     return maxFlash;
   }
 
-  private captureImpactResonance(
-    center: number,
-    wave: BassImpactWave,
-    elapsed: number,
-    beatInterval: number
-  ): void {
-    if (this.gridSize <= 0 || center < 0) return;
-    const centerRow = Math.floor(center / this.gridSize) + wave.offsetY * this.gridSize;
-    const centerColumn = center % this.gridSize + wave.offsetX * this.gridSize;
-    const radius = this.gridSize * wave.radiusScale;
-    const cosine = Math.cos(wave.rotation);
-    const sine = Math.sin(wave.rotation);
-    let insideCount = 0;
-    this.resonanceEnergy.fill(0);
-    for (let row = 0; row < this.gridSize; row += 1) {
-      for (let column = 0; column < this.gridSize; column += 1) {
-        const index = row * this.gridSize + column;
-        const distance = sampleEllipticalDistance(
-          row - centerRow,
-          column - centerColumn,
-          wave,
-          cosine,
-          sine
-        );
-        const inside = isInsideImpactResonance(distance, radius);
-        this.resonanceInside[index] = inside ? 1 : 0;
-        this.resonanceCoreWeight[index] = sampleCompactResonanceWeight(
-          radius > 0 ? distance / radius : Number.POSITIVE_INFINITY
-        );
-        if (inside) insideCount += 1;
+  private selectBoundedBassImpactIndex(seed: number): number {
+    const minimumDistance = Math.max(5, this.gridSize * 0.12);
+    for (let candidate = 0; candidate < 64; candidate += 1) {
+      const u = 0.2 + seeded(candidate, seed + 17) * 0.6;
+      const v = 0.48 + seeded(candidate, seed + 29) * 0.24;
+      const column = Math.min(this.gridSize - 1, Math.floor(u * this.gridSize));
+      const row = Math.min(this.gridSize - 1, Math.floor(v * this.gridSize));
+      const index = row * this.gridSize + column;
+      const frame = this.frames[index];
+      if (!frame || frame.surfaceMask === 0) continue;
+      let separated = true;
+      for (let slot = 0; slot < MAX_BASS_IMPACTS; slot += 1) {
+        const other = this.bassImpactCenters[slot];
+        if (other < 0) continue;
+        const otherRow = Math.floor(other / this.gridSize);
+        const otherColumn = other % this.gridSize;
+        if (Math.hypot(row - otherRow, column - otherColumn) < minimumDistance) {
+          separated = false;
+          break;
+        }
       }
+      if (separated) return index;
     }
-    this.resonanceInsideFraction = insideCount / this.resonanceInside.length;
-    this.resonanceStartedAt = Number.isFinite(elapsed) ? Math.max(0, elapsed) : 0;
-    this.resonanceBeatInterval = Number.isFinite(beatInterval) && beatInterval > 0
-      ? beatInterval
-      : 0.62;
+    return -1;
   }
 
-  private writeBassSurfaceWave(slot: number, impactAge: number, musicStrength: number): number {
-    if (this.gridSize <= 0) {
-      return 0;
-    }
+  private writeGpuImpactWaves(
+    slot: number,
+    impactAge: number,
+    musicStrength: number,
+    startIndex: number
+  ): number {
     const center = this.bassImpactCenters[slot];
-    if (center < 0) {
-      return 0;
+    const centerFrame = this.frames[center];
+    if (!centerFrame) {
+      this.gpuImpactSurfaceGlow = 0;
+      return startIndex;
     }
-    const centerRow = Math.floor(center / this.gridSize);
-    const centerColumn = center % this.gridSize;
     const waveDuration = this.bassImpactWaveDurations[slot] || 0.9;
     const waveCount = this.bassImpactWaveCounts[slot];
     const waveOffset = slot * BASS_IMPACT_MAX_WAVES * BASS_IMPACT_WAVE_STRIDE;
+    let targetIndex = startIndex;
     let maxSurfaceGlow = 0;
-
-    for (let waveIndex = 0; waveIndex < waveCount; waveIndex += 1) {
+    for (
+      let waveIndex = 0;
+      waveIndex < waveCount && targetIndex < GPU_TERRAIN_IMPACT_WAVES;
+      waveIndex += 1
+    ) {
       const wave = readBassImpactWave(
         this.bassImpactWaves,
         waveIndex,
@@ -1445,84 +1244,39 @@ export class ParticleDirector {
         this.bassImpactWaveSample
       );
       const waveAge = impactAge - wave.delay;
-      if (waveAge < 0) {
-        continue;
-      }
+      if (waveAge < 0) continue;
       sampleBassImpactEnvelope(waveAge, waveDuration, this.bassImpactWaveEnvelope);
       if (!this.bassImpactWaveEnvelope.alive || this.bassImpactWaveEnvelope.surfaceWave <= 0) {
         continue;
       }
-      maxSurfaceGlow = Math.max(maxSurfaceGlow, this.bassImpactWaveEnvelope.surfaceWave);
-      const waveCenterRow = centerRow + wave.offsetY * this.gridSize;
-      const waveCenterColumn = centerColumn + wave.offsetX * this.gridSize;
-      this.bassImpactProfile.duration = waveDuration;
-      this.bassImpactProfile.radiusScale = wave.radiusScale;
-      this.bassImpactProfile.bandScale = wave.bandScale;
-      this.bassImpactProfile.secondaryDelay = 0.999;
-      const band = Math.max(1.6, this.gridSize * 0.018 * wave.bandScale);
-      const maxAxis = Math.max(wave.axisX, wave.axisY);
-      const extent = Math.ceil(this.gridSize * wave.radiusScale * maxAxis + band * maxAxis);
-      const rowStart = Math.max(0, Math.floor(waveCenterRow - extent));
-      const rowEnd = Math.min(this.gridSize - 1, Math.ceil(waveCenterRow + extent));
-      const columnStart = Math.max(0, Math.floor(waveCenterColumn - extent));
-      const columnEnd = Math.min(this.gridSize - 1, Math.ceil(waveCenterColumn + extent));
+      const strength = clampFinite(
+        this.bassImpactWaveEnvelope.surfaceWave * musicStrength,
+        0,
+        1
+      );
       const waveColor = mixBassImpactColor(
         this.bassImpactStartColors[slot],
         this.bassImpactEndColors[slot],
         this.bassImpactWaveEnvelope.ringProgress
       );
-      const rotationCosine = Math.cos(wave.rotation);
-      const rotationSine = Math.sin(wave.rotation);
-
-      for (let row = rowStart; row <= rowEnd; row += 1) {
-        for (let column = columnStart; column <= columnEnd; column += 1) {
-          const deltaRow = row - waveCenterRow;
-          const deltaColumn = column - waveCenterColumn;
-          const distance = sampleEllipticalDistance(
-            deltaRow,
-            deltaColumn,
-            wave,
-            rotationCosine,
-            rotationSine
-          );
-          sampleBassGridWave(
-            distance,
-            this.gridSize,
-            this.bassImpactWaveEnvelope.ringProgress,
-            this.bassImpactWaveEnvelope.surfaceWave * musicStrength,
-            this.bassImpactProfile,
-            this.bassGridWaveSample
-          );
-          sampleBassGridColorCrest(
-            distance,
-            this.gridSize,
-            this.bassImpactWaveEnvelope.ringProgress,
-            this.bassImpactWaveEnvelope.surfaceWave * musicStrength,
-            this.bassImpactProfile,
-            this.bassGridColorSample
-          );
-          const index = row * this.gridSize + column;
-          if (this.bassGridColorSample.glow > this.impactGlow[index]) {
-            this.impactGlow[index] = this.bassGridColorSample.glow;
-          }
-          const angle = deltaRow * 0.11 + deltaColumn * 0.07;
-          const variedLift = this.bassGridWaveSample.lift
-            * sampleImpactHeightVariation(index, wave.heightSeed, angle);
-          if (variedLift > this.bassImpactLift[index]) {
-            this.bassImpactLift[index] = variedLift;
-          }
-          if (this.bassGridColorSample.primary > this.bassImpactPrimary[index]) {
-            this.bassImpactPrimary[index] = this.bassGridColorSample.primary;
-            this.bassImpactPrimaryColors[index] = waveColor;
-          }
-          if (this.bassGridColorSample.secondary > this.bassImpactSecondary[index]) {
-            this.bassImpactSecondary[index] = this.bassGridColorSample.secondary;
-            this.bassImpactSecondaryColors[index] = waveColor;
-          }
-        }
-      }
+      writeGpuImpactWave(this.gpuImpactData, targetIndex, {
+        centerU: centerFrame.u + wave.offsetX,
+        centerV: centerFrame.v + wave.offsetY,
+        axisX: wave.axisX,
+        axisY: wave.axisY,
+        rotation: wave.rotation,
+        progress: this.bassImpactWaveEnvelope.ringProgress,
+        strength,
+        radiusScale: wave.radiusScale,
+        bandScale: wave.bandScale,
+        heightSeed: wave.heightSeed,
+        color: waveColor
+      });
+      targetIndex += 1;
+      maxSurfaceGlow = Math.max(maxSurfaceGlow, this.bassImpactWaveEnvelope.surfaceWave);
     }
-    return maxSurfaceGlow;
+    this.gpuImpactSurfaceGlow = maxSurfaceGlow;
+    return targetIndex;
   }
 
   private clearBassImpacts(): void {
@@ -1536,19 +1290,9 @@ export class ParticleDirector {
     this.bassImpactWaveDurations.fill(0);
     this.bassImpactWaveCounts.fill(0);
     this.bassImpactWaves.fill(0);
-    this.bassImpactLift.fill(0);
-    this.bassImpactPrimary.fill(0);
-    this.bassImpactSecondary.fill(0);
-    this.impactGlow.fill(0);
-    this.impactTint.fill(0);
-    this.bassImpactPrimaryColors.fill(0);
-    this.bassImpactSecondaryColors.fill(0);
-    this.resonanceInside.fill(0);
-    this.resonanceCoreWeight.fill(0);
-    this.resonanceEnergy.fill(0);
-    this.resonanceStartedAt = -1;
-    this.resonanceBeatInterval = 0.62;
-    this.resonanceInsideFraction = 0;
+    clearGpuImpactTextureData(this.gpuImpactData);
+    if (this.gpuTerrainUniforms) this.gpuTerrainUniforms.impactWaveCount.value = 0;
+    this.gpuImpactTexture.needsUpdate = true;
     this.bassImpactCursor = 0;
     for (let slot = 0; slot < MAX_BASS_IMPACTS; slot += 1) {
       this.bassImpactBeams[slot].visible = false;
@@ -1573,6 +1317,72 @@ export class ParticleDirector {
     this.bassImpactBeams[slot].visible = false;
     this.bassImpactLights[slot].visible = false;
     this.bassImpactLights[slot].intensity = 0;
+  }
+
+  private updateGpuPulseTopGlows(
+    features: AudioFeatures,
+    elapsed: number,
+    sensitivity: number
+  ): number {
+    const bandEnergy = clampFinite(
+      Math.max(features.midEnergy, features.trebleEnergy) * sensitivity,
+      0,
+      1
+    );
+    if (bandEnergy < 0.08 || this.frames.length === 0) {
+      this.pulseTopGlows.count = 0;
+      this.pulseTopGlows.visible = false;
+      return 0;
+    }
+    const phase = Math.floor(elapsed * (1.2 + this.settings.motionSpeed * 1.8));
+    let glowCount = 0;
+    let maxGlow = 0;
+    for (let candidate = 0; candidate < MAX_PULSE_TOP_GLOWS; candidate += 1) {
+      const u = 0.16 + seeded(candidate, phase * 17 + 5) * 0.68;
+      const v = 0.16 + seeded(candidate, phase * 23 + 11) * 0.68;
+      const column = Math.min(this.gridSize - 1, Math.floor(u * this.gridSize));
+      const row = Math.min(this.gridSize - 1, Math.floor(v * this.gridSize));
+      const index = row * this.gridSize + column;
+      const frame = this.frames[index];
+      if (!frame || frame.surfaceMask === 0) continue;
+      const wave = 0.5 + 0.5 * Math.sin(
+        elapsed * this.settings.motionSpeed * (1.4 + this.localMotionBandMixes[index])
+        + this.localMotionPhases[index]
+      );
+      const glow = clampFinite(
+        bandEnergy * this.localMotionWeights[index] * (0.35 + wave * 1.2),
+        0,
+        PULSE_LIGHT_RESPONSE.topGlowMax
+      );
+      if (glow < 0.22) continue;
+      const height = Math.min(
+        GRID_MAX_HEIGHT,
+        getUniformGridBaseHeight(elapsed)
+          + this.drumheadWeights[index] * features.bassEnergy * 3.2 * this.settings.terrainHeight
+          + glow * VISUAL_RESPONSE.localStretch * this.settings.terrainHeight
+      );
+      this.pulseGlowColor.copy(this.pulseGlowStartColor).lerp(this.pulseGlowEndColor, 0.48);
+      this.pulseGlowColor.multiplyScalar(0.5 + glow * 0.62);
+      this.dummy.position.set(
+        frame.position[0] + frame.normal[0] * (SURFACE_OFFSET + height + 0.16),
+        frame.position[1] + frame.normal[1] * (SURFACE_OFFSET + height + 0.16),
+        frame.position[2] + frame.normal[2] * (SURFACE_OFFSET + height + 0.16)
+      );
+      this.dummy.quaternion.identity();
+      this.dummy.scale.setScalar(0.14 + glow * 0.32);
+      this.dummy.updateMatrix();
+      this.pulseTopGlows.setMatrixAt(glowCount, this.dummy.matrix);
+      this.pulseTopGlows.setColorAt(glowCount, this.pulseGlowColor);
+      glowCount += 1;
+      maxGlow = Math.max(maxGlow, glow);
+    }
+    this.pulseTopGlows.count = glowCount;
+    this.pulseTopGlows.visible = glowCount > 0;
+    if (glowCount > 0) {
+      this.pulseTopGlows.instanceMatrix.needsUpdate = true;
+      if (this.pulseTopGlows.instanceColor) this.pulseTopGlows.instanceColor.needsUpdate = true;
+    }
+    return maxGlow;
   }
 
   private createPulseTopGlows(): THREE.InstancedMesh<THREE.SphereGeometry, THREE.MeshBasicMaterial> {
@@ -1615,7 +1425,6 @@ export class ParticleDirector {
   }
 
   private updateTreblePeaks(features: AudioFeatures, elapsed: number): void {
-    this.treblePeakLift.fill(0);
     for (let slot = 0; slot < MAX_TREBLE_PEAKS; slot += 1) {
       const startTime = this.treblePeakStartTimes[slot];
       if (startTime < 0) {
@@ -1630,13 +1439,6 @@ export class ParticleDirector {
         this.retireTreblePeak(slot);
         continue;
       }
-      applyTreblePeakLift(
-        this.treblePeakLift,
-        this.gridSize,
-        this.treblePeakCenters[slot],
-        this.trebleEnvelope.lift,
-        7 + this.treblePeakEnergies[slot] * 3
-      );
     }
 
     const decision = advanceTreblePulse(
@@ -1650,35 +1452,38 @@ export class ParticleDirector {
       return;
     }
 
-    for (let index = 0; index < this.frames.length; index += 1) {
-      this.treblePeakWeights[index] = clampFinite(
-        this.sparkleWeights[index] * 0.62
-          + seeded(index, decision.state.pulseIndex * 19) * 0.23
-          + Math.min(1, this.heights[index] / 9) * 0.15,
-        0,
-        1
+    for (let selected = 0; selected < decision.peakCount; selected += 1) {
+      const center = this.selectBoundedTrebleIndex(
+        decision.state.pulseIndex * 19 + selected * 43
       );
-    }
-    for (let slot = 0; slot < MAX_TREBLE_PEAKS; slot += 1) {
-      const center = this.treblePeakCenters[slot];
-      if (this.treblePeakStartTimes[slot] >= 0 && center >= 0 && center < this.treblePeakWeights.length) {
-        this.treblePeakWeights[center] = -1;
-      }
-    }
-    const selectedCount = selectTreblePeakIndices(
-      this.treblePeakWeights,
-      decision.peakCount,
-      this.gridSize,
-      decision.state.pulseIndex,
-      this.selectedTreblePeaks
-    );
-    for (let selected = 0; selected < selectedCount; selected += 1) {
+      if (center < 0) continue;
       const slot = this.treblePeakCursor;
       this.treblePeakCursor = (this.treblePeakCursor + 1) % MAX_TREBLE_PEAKS;
-      this.treblePeakCenters[slot] = this.selectedTreblePeaks[selected];
+      this.treblePeakCenters[slot] = center;
       this.treblePeakStartTimes[slot] = elapsed;
       this.treblePeakEnergies[slot] = clampFinite(features.trebleEnergy, 0, 1);
     }
+  }
+
+  private selectBoundedTrebleIndex(seed: number): number {
+    for (let candidate = 0; candidate < 32; candidate += 1) {
+      const u = 0.12 + seeded(candidate, seed + 7) * 0.76;
+      const v = 0.12 + seeded(candidate, seed + 13) * 0.76;
+      const column = Math.min(this.gridSize - 1, Math.floor(u * this.gridSize));
+      const row = Math.min(this.gridSize - 1, Math.floor(v * this.gridSize));
+      const index = row * this.gridSize + column;
+      const frame = this.frames[index];
+      if (!frame || frame.surfaceMask === 0) continue;
+      let available = true;
+      for (let slot = 0; slot < MAX_TREBLE_PEAKS; slot += 1) {
+        if (this.treblePeakStartTimes[slot] >= 0 && this.treblePeakCenters[slot] === index) {
+          available = false;
+          break;
+        }
+      }
+      if (available) return index;
+    }
+    return -1;
   }
 
   private updateTrebleHalos(elapsed: number): void {
@@ -1736,7 +1541,6 @@ export class ParticleDirector {
     this.treblePeakCenters.fill(-1);
     this.treblePeakStartTimes.fill(-1);
     this.treblePeakEnergies.fill(0);
-    this.treblePeakLift.fill(0);
     this.treblePeakCursor = 0;
     this.trebleHalos.count = 0;
     this.trebleHalos.visible = false;
@@ -2004,6 +1808,7 @@ export class ParticleDirector {
     } else if (this.frameAverageMs > 22) {
       const lowerDensity = lowerGridDensity(this.effectiveDensity);
       if (lowerDensity !== this.effectiveDensity) {
+        this.performanceDensity = lowerGridDensity(this.performanceDensity);
         this.effectiveDensity = lowerDensity;
         this.pixelRatio = Math.min(this.pixelRatio, this.targetPixelRatio());
         this.rebuildTerrain(this.effectiveDensity);
@@ -2022,6 +1827,12 @@ export class ParticleDirector {
   private resize(): void {
     const width = this.mount.clientWidth || 1;
     const height = this.mount.clientHeight || 1;
+    const viewportDensity = resolveViewportGridDensity(this.settings.gridDensity, width);
+    const nextDensity = capGridDensity(viewportDensity, this.performanceDensity);
+    if (this.terrain && nextDensity !== this.effectiveDensity) {
+      this.effectiveDensity = nextDensity;
+      this.rebuildTerrain(nextDensity);
+    }
     if (this.pixelRatio <= 0) {
       this.pixelRatio = this.targetPixelRatio();
     }
@@ -2034,9 +1845,130 @@ export class ParticleDirector {
   }
 }
 
-function createGradientTerrainMaterial(theme: GridTheme): THREE.MeshStandardMaterial {
+function createGpuTerrainUniforms(impactTexture: THREE.DataTexture): GpuTerrainUniforms {
+  return {
+    terrainTime: { value: 0 },
+    audioBass: { value: 0 },
+    audioMid: { value: 0 },
+    audioTreble: { value: 0 },
+    audioBeat: { value: 0 },
+    terrainSensitivity: { value: 1 },
+    terrainHeightScale: { value: 1 },
+    terrainMotionSpeed: { value: 1 },
+    impactData: { value: impactTexture },
+    impactWaveCount: { value: 0 }
+  };
+}
+
+const GPU_TERRAIN_VERTEX_DECLARATIONS = `
+  attribute vec2 gridUv;
+  attribute float surfaceMask;
+  attribute vec3 motionSeed;
+  attribute float drumheadWeight;
+  uniform float terrainTime;
+  uniform float audioBass;
+  uniform float audioMid;
+  uniform float audioTreble;
+  uniform float audioBeat;
+  uniform float terrainSensitivity;
+  uniform float terrainHeightScale;
+  uniform float terrainMotionSpeed;
+  uniform sampler2D impactData;
+  uniform float impactWaveCount;
+
+  float gpuTerrainHash(vec2 coordinate, float seed) {
+    return fract(sin(dot(coordinate, vec2(127.1, 311.7)) + seed * 0.013) * 43758.5453);
+  }
+
+  vec4 readImpactTexel(int waveIndex, int texelIndex) {
+    vec2 uv = vec2(
+      (float(texelIndex) + 0.5) / ${GPU_TERRAIN_IMPACT_TEXELS_PER_WAVE.toFixed(1)},
+      (float(waveIndex) + 0.5) / ${GPU_TERRAIN_IMPACT_WAVES.toFixed(1)}
+    );
+    return texture2D(impactData, uv);
+  }
+
+  void sampleGpuTerrain(
+    out float columnHeight,
+    out float pulseGlow,
+    out float impactGlowValue,
+    out vec3 impactTintValue
+  ) {
+    float safeSensitivity = clamp(terrainSensitivity, 0.2, 3.0);
+    float bandEnergy = clamp(mix(audioMid, audioTreble, motionSeed.z) * safeSensitivity, 0.0, 1.5);
+    float pulseWave = 0.5 + 0.5 * sin(
+      terrainTime * terrainMotionSpeed * (1.35 + motionSeed.z * 1.15)
+      + motionSeed.y
+      + gridUv.x * 17.0
+      - gridUv.y * 11.0
+    );
+    pulseGlow = surfaceMask * clamp(
+      motionSeed.x * bandEnergy * (0.32 + pulseWave * 1.18),
+      0.0,
+      1.0
+    );
+    float breathing = ${GRID_BASE_HEIGHT.toFixed(3)} * (1.0 + sin(terrainTime * 0.55) * 0.025);
+    float drumLift = drumheadWeight * clamp(audioBass * safeSensitivity, 0.0, 1.0)
+      * 3.2 * terrainHeightScale;
+    float localLift = pulseGlow * ${VISUAL_RESPONSE.localStretch.toFixed(3)} * terrainHeightScale;
+    float impactLift = 0.0;
+    impactGlowValue = 0.0;
+    impactTintValue = vec3(0.0);
+
+    for (int waveIndex = 0; waveIndex < ${GPU_TERRAIN_IMPACT_WAVES}; waveIndex += 1) {
+      if (float(waveIndex) >= impactWaveCount) break;
+      vec4 placement = readImpactTexel(waveIndex, 0);
+      vec4 animation = readImpactTexel(waveIndex, 1);
+      vec4 shape = readImpactTexel(waveIndex, 2);
+      vec4 tint = readImpactTexel(waveIndex, 3);
+      if (shape.w < 0.5) continue;
+      vec2 delta = gridUv - placement.xy;
+      vec2 rotated = vec2(
+        delta.x * animation.x + delta.y * animation.y,
+        -delta.x * animation.y + delta.y * animation.x
+      );
+      float distanceToCenter = length(rotated / max(placement.zw, vec2(0.01)));
+      float radius = animation.z * shape.x;
+      float band = max(0.006, 0.018 * shape.y);
+      float crest = (1.0 - smoothstep(band, band * 2.1, abs(distanceToCenter - radius)))
+        * animation.w;
+      float variation = mix(0.62, 1.28, gpuTerrainHash(gridUv * 521.0, shape.z));
+      impactLift = max(impactLift, crest * variation);
+      if (crest > impactGlowValue) {
+        impactGlowValue = crest;
+        impactTintValue = tint.rgb;
+      }
+      float coreRadius = max(0.02, shape.x * 0.5);
+      float core = 1.0 - smoothstep(0.0, coreRadius, distanceToCenter);
+      float resonance = core * mix(audioMid, audioTreble, 0.45) * animation.w
+        * (0.72 + 0.28 * sin(terrainTime * terrainMotionSpeed * 4.0 + shape.z));
+      impactLift = max(impactLift, resonance * 1.35);
+      pulseGlow = max(pulseGlow, resonance * 0.9);
+    }
+
+    columnHeight = surfaceMask * min(
+      ${GRID_MAX_HEIGHT.toFixed(3)},
+      breathing + drumLift + localLift + impactLift * 2.0 * terrainHeightScale
+    );
+  }
+`;
+
+const GPU_TERRAIN_VERTEX_SAMPLE = `
+  float gpuColumnHeight = 0.0;
+  float gpuPulseGlow = 0.0;
+  float gpuImpactGlow = 0.0;
+  vec3 gpuImpactTint = vec3(0.0);
+  sampleGpuTerrain(gpuColumnHeight, gpuPulseGlow, gpuImpactGlow, gpuImpactTint);
+  transformed.y *= gpuColumnHeight;
+`;
+
+function createGradientTerrainMaterial(
+  theme: GridTheme,
+  gpuUniforms: GpuTerrainUniforms
+): THREE.MeshStandardMaterial {
   const palette = GRID_THEMES[theme];
   const uniforms: GradientTerrainUniforms = {
+    ...gpuUniforms,
     time: { value: 0 },
     tempo: { value: 0.3 },
     bottomColor: { value: new THREE.Color(palette.gradient[0]) },
@@ -2065,11 +1997,29 @@ function createGradientTerrainMaterial(theme: GridTheme): THREE.MeshStandardMate
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
-        '#include <common>\nattribute float impactGlow;\nattribute vec3 impactTint;\nattribute float pulseGlow;\nattribute vec3 pulseColorStart;\nattribute vec3 pulseColorEnd;\nvarying float vColumnY;\nvarying vec2 vGridPosition;\nvarying float vImpactGlow;\nvarying vec3 vImpactTint;\nvarying float vPulseGlow;\nvarying vec3 vPulseColorStart;\nvarying vec3 vPulseColorEnd;'
+        `#include <common>
+         ${GPU_TERRAIN_VERTEX_DECLARATIONS}
+         attribute vec3 pulseColorStart;
+         attribute vec3 pulseColorEnd;
+         varying float vColumnY;
+         varying vec2 vGridPosition;
+         varying float vImpactGlow;
+         varying vec3 vImpactTint;
+         varying float vPulseGlow;
+         varying vec3 vPulseColorStart;
+         varying vec3 vPulseColorEnd;`
       )
       .replace(
         '#include <begin_vertex>',
-        '#include <begin_vertex>\nvColumnY = position.y;\nvGridPosition = vec2(instanceMatrix[3].x, instanceMatrix[3].z);\nvImpactGlow = impactGlow;\nvImpactTint = impactTint;\nvPulseGlow = pulseGlow;\nvPulseColorStart = pulseColorStart;\nvPulseColorEnd = pulseColorEnd;'
+        `#include <begin_vertex>
+         ${GPU_TERRAIN_VERTEX_SAMPLE}
+         vColumnY = position.y;
+         vGridPosition = gridUv * 2.0 - 1.0;
+         vImpactGlow = gpuImpactGlow;
+         vImpactTint = gpuImpactTint;
+         vPulseGlow = gpuPulseGlow;
+         vPulseColorStart = pulseColorStart;
+         vPulseColorEnd = pulseColorEnd;`
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
@@ -2113,13 +2063,17 @@ function createGradientTerrainMaterial(theme: GridTheme): THREE.MeshStandardMate
           + vImpactTint * vImpactGlow * ${VISUAL_RESPONSE.impactEmissive.toFixed(2)};`
       );
   };
-  material.customProgramCacheKey = () => 'music-show-pulse-gradient-v6';
+  material.customProgramCacheKey = () => 'music-show-gpu-terrain-v1';
   return material;
 }
 
-function createInnerTerrainMaterial(theme: GridTheme): THREE.ShaderMaterial {
+function createInnerTerrainMaterial(
+  theme: GridTheme,
+  gpuUniforms: GpuTerrainUniforms
+): THREE.ShaderMaterial {
   const palette = GRID_THEMES[theme];
   const uniforms: InnerTerrainUniforms = {
+    ...gpuUniforms,
     interiorLight: { value: VISUAL_RESPONSE.interiorBase },
     coreColor: { value: new THREE.Color(palette.core) }
   };
@@ -2131,11 +2085,9 @@ function createInnerTerrainMaterial(theme: GridTheme): THREE.ShaderMaterial {
     vertexColors: true,
     uniforms,
     vertexShader: `
-      attribute float pulseGlow;
+      ${GPU_TERRAIN_VERTEX_DECLARATIONS}
       attribute vec3 pulseColorStart;
       attribute vec3 pulseColorEnd;
-      attribute float impactGlow;
-      attribute vec3 impactTint;
       varying float vColumnY;
       varying float vPulseGlow;
       varying vec3 vPulseColorStart;
@@ -2144,18 +2096,19 @@ function createInnerTerrainMaterial(theme: GridTheme): THREE.ShaderMaterial {
       varying vec3 vImpactTint;
       varying vec3 vInstanceColor;
       void main() {
+        vec3 transformed = vec3(position.x * 0.68, position.y, position.z * 0.68);
+        ${GPU_TERRAIN_VERTEX_SAMPLE}
         vColumnY = position.y;
-        vPulseGlow = pulseGlow;
+        vPulseGlow = gpuPulseGlow;
         vPulseColorStart = pulseColorStart;
         vPulseColorEnd = pulseColorEnd;
-        vImpactGlow = impactGlow;
-        vImpactTint = impactTint;
+        vImpactGlow = gpuImpactGlow;
+        vImpactTint = gpuImpactTint;
         #ifdef USE_INSTANCING_COLOR
           vInstanceColor = instanceColor;
         #else
           vInstanceColor = vec3(0.18, 0.32, 0.72);
         #endif
-        vec3 transformed = vec3(position.x * 0.68, position.y, position.z * 0.68);
         gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(transformed, 1.0);
       }
     `,

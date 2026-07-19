@@ -461,6 +461,14 @@ select {
   font-size: 12px;
 }
 
+.control-hint {
+  display: block;
+  margin-top: 6px;
+  color: rgba(190, 211, 224, 0.62);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
 .toggle-row input[type="checkbox"] {
   width: 34px;
   height: 18px;
