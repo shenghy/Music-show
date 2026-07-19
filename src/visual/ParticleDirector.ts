@@ -78,13 +78,17 @@ import {
   type SphereFrame
 } from './sphericalTerrain';
 import {
+  GPU_TERRAIN_APPEARANCE,
   GPU_TERRAIN_IMPACT_TEXELS_PER_WAVE,
   GPU_TERRAIN_IMPACT_WAVES,
+  accumulateImpactSurfaceGlow,
   capGridDensity,
   clearGpuImpactTextureData,
   createGpuImpactTextureData,
   getGpuTerrainRenderConfig,
+  getNewestFirstImpactSlot,
   resolveViewportGridDensity,
+  sampleGpuColumnHeight,
   writeGpuImpactWave
 } from './gpuTerrain';
 
@@ -116,6 +120,7 @@ type GpuTerrainUniforms = {
   terrainSensitivity: { value: number };
   terrainHeightScale: { value: number };
   terrainMotionSpeed: { value: number };
+  impactColors: { value: THREE.Color[] };
   impactData: { value: THREE.DataTexture };
   impactWaveCount: { value: number };
 };
@@ -241,7 +246,7 @@ export function getGlassGridRenderConfig() {
     impactRingMeshes: 0,
     impactEmissiveColorSource: IMPACT_EMISSIVE_COLOR_SOURCE.source,
     impactUsesThemeHighlight: IMPACT_EMISSIVE_COLOR_SOURCE.usesThemeHighlight,
-    impactTintComponents: IMPACT_EMISSIVE_COLOR_SOURCE.extraGpuAttributes,
+    impactTintComponents: 0,
     impactTintSurfaceStage: 'afterBaseColor',
     innerImpactTint: true,
     baseInstanceColorPreserved: true,
@@ -701,7 +706,7 @@ export class ParticleDirector {
     const bassImpactFlash = this.updateBassImpacts(features, elapsedTime);
     const maxPulseGlow = this.updateGpuPulseTopGlows(features, elapsedTime, sensitivity);
     const maxImpactGlow = this.gpuImpactSurfaceGlow;
-    this.updateTrebleHalos(elapsedTime);
+    this.updateTrebleHalos(elapsedTime, features);
     this.updateSparks(features, delta, elapsedTime);
     this.updateFireworkParticles(delta);
     this.updateStageLights(elapsedTime, features);
@@ -1053,10 +1058,17 @@ export class ParticleDirector {
 
   private updateBassImpacts(features: AudioFeatures, elapsed: number): number {
     clearGpuImpactTextureData(this.gpuImpactData);
+    this.gpuImpactSurfaceGlow = 0;
     let gpuWaveCount = 0;
     let maxFlash = 0;
+    let maxSurfaceGlow = 0;
 
-    for (let slot = 0; slot < MAX_BASS_IMPACTS; slot += 1) {
+    for (let slotOffset = 0; slotOffset < MAX_BASS_IMPACTS; slotOffset += 1) {
+      const slot = getNewestFirstImpactSlot(
+        this.bassImpactCursor,
+        MAX_BASS_IMPACTS,
+        slotOffset
+      );
       const startTime = this.bassImpactStartTimes[slot];
       if (startTime < 0) {
         this.bassImpactBeams[slot].visible = false;
@@ -1086,7 +1098,12 @@ export class ParticleDirector {
         continue;
       }
 
-      const height = this.heights[center] ?? 0.2;
+      const height = this.sampleSparseGpuHeight(
+        center,
+        features,
+        elapsed,
+        this.bassImpactEnvelope.surfaceWave
+      );
       const musicStrength = mixImpactMusicStrength(
         this.bassImpactTriggerBass[slot],
         features.bassEnergy,
@@ -1135,12 +1152,14 @@ export class ParticleDirector {
         gpuWaveCount
       );
       const surfaceGlow = this.gpuImpactSurfaceGlow;
+      maxSurfaceGlow = accumulateImpactSurfaceGlow(maxSurfaceGlow, surfaceGlow);
       light.intensity = this.bassImpactEnvelope.flash * 34
         + surfaceGlow * (4.5 + musicStrength * 7.5);
       light.visible = light.intensity > 0.02;
       maxFlash = Math.max(maxFlash, this.bassImpactEnvelope.flash);
     }
 
+    this.gpuImpactSurfaceGlow = maxSurfaceGlow;
     const decision = advanceTempoTracker(
       this.tempoState,
       features.beatPulse,
@@ -1261,18 +1280,15 @@ export class ParticleDirector {
         this.bassImpactEndColors[slot],
         this.bassImpactWaveEnvelope.ringProgress
       );
+      this.gpuTerrainUniforms.impactColors.value[targetIndex].setHex(waveColor);
       writeGpuImpactWave(this.gpuImpactData, targetIndex, {
         centerU: centerFrame.u + wave.offsetX,
         centerV: centerFrame.v + wave.offsetY,
-        axisX: wave.axisX,
-        axisY: wave.axisY,
-        rotation: wave.rotation,
         progress: this.bassImpactWaveEnvelope.ringProgress,
         strength,
         radiusScale: wave.radiusScale,
         bandScale: wave.bandScale,
-        heightSeed: wave.heightSeed,
-        color: waveColor
+        heightSeed: wave.heightSeed
       });
       targetIndex += 1;
       maxSurfaceGlow = Math.max(maxSurfaceGlow, this.bassImpactWaveEnvelope.surfaceWave);
@@ -1293,6 +1309,7 @@ export class ParticleDirector {
     this.bassImpactWaveCounts.fill(0);
     this.bassImpactWaves.fill(0);
     clearGpuImpactTextureData(this.gpuImpactData);
+    this.gpuImpactSurfaceGlow = 0;
     if (this.gpuTerrainUniforms) this.gpuTerrainUniforms.impactWaveCount.value = 0;
     this.gpuImpactTexture.needsUpdate = true;
     this.bassImpactCursor = 0;
@@ -1488,7 +1505,7 @@ export class ParticleDirector {
     return -1;
   }
 
-  private updateTrebleHalos(elapsed: number): void {
+  private updateTrebleHalos(elapsed: number, features: AudioFeatures): void {
     if (!this.settings.sparksEnabled) {
       this.trebleHalos.count = 0;
       this.trebleHalos.visible = false;
@@ -1510,7 +1527,7 @@ export class ParticleDirector {
       if (!frame) {
         continue;
       }
-      const height = this.heights[center] ?? 0;
+      const height = this.sampleSparseGpuHeight(center, features, elapsed);
       const surfaceDistance = SURFACE_OFFSET + height + 0.08;
       this.haloDummy.position.set(
         frame.position[0] + frame.normal[0] * surfaceDistance,
@@ -1554,6 +1571,34 @@ export class ParticleDirector {
     this.treblePeakEnergies[slot] = 0;
   }
 
+  private sampleSparseGpuHeight(
+    frameIndex: number,
+    features: AudioFeatures,
+    elapsed: number,
+    impactLift = 0
+  ): number {
+    const frame = this.frames[frameIndex];
+    if (!frame || frame.surfaceMask === 0) return GPU_TERRAIN_APPEARANCE.idleHeight;
+    return sampleGpuColumnHeight({
+      elapsed,
+      bass: features.bassEnergy,
+      mid: features.midEnergy,
+      treble: features.trebleEnergy,
+      beat: features.beatPulse,
+      sensitivity: this.settings.sensitivity * this.settings.visualIntensity,
+      heightScale: this.settings.terrainHeight,
+      motionSpeed: this.settings.motionSpeed,
+      responseRadius: this.settings.responseRadius,
+      drumheadWeight: this.drumheadWeights[frameIndex],
+      motionWeight: this.localMotionWeights[frameIndex],
+      motionPhase: this.localMotionPhases[frameIndex],
+      motionBandMix: this.localMotionBandMixes[frameIndex],
+      gridU: frame.u,
+      gridV: frame.v,
+      impactLift
+    });
+  }
+
   private createSparks(): THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial> {
     this.sparkPositions.fill(-999);
     const geometry = new THREE.BufferGeometry();
@@ -1586,7 +1631,7 @@ export class ParticleDirector {
       const frameIndex = this.selectSparkFrame(sparkIndex, elapsed);
       const frame = this.frames[frameIndex];
       const offset = sparkIndex * 3;
-      const height = this.heights[frameIndex] ?? 0.24;
+      const height = this.sampleSparseGpuHeight(frameIndex, features, elapsed);
       const tangentSpeed = (seeded(sparkIndex, 31) - 0.5) * 9;
       const bitangentSpeed = (seeded(sparkIndex, 47) - 0.5) * 9;
       const outwardSpeed = 5 + seeded(sparkIndex, 43) * 12 + features.trebleEnergy * 8;
@@ -1858,6 +1903,12 @@ function createGpuTerrainUniforms(impactTexture: THREE.DataTexture): GpuTerrainU
     terrainSensitivity: { value: 1 },
     terrainHeightScale: { value: 1 },
     terrainMotionSpeed: { value: 1 },
+    impactColors: {
+      value: Array.from(
+        { length: GPU_TERRAIN_IMPACT_WAVES },
+        () => new THREE.Color(0x24105e)
+      )
+    },
     impactData: { value: impactTexture },
     impactWaveCount: { value: 0 }
   };
@@ -1877,6 +1928,7 @@ const GPU_TERRAIN_VERTEX_DECLARATIONS = `
   uniform float terrainSensitivity;
   uniform float terrainHeightScale;
   uniform float terrainMotionSpeed;
+  uniform vec3 impactColors[${GPU_TERRAIN_IMPACT_WAVES}];
   uniform sampler2D impactData;
   uniform float impactWaveCount;
 
@@ -1925,29 +1977,31 @@ const GPU_TERRAIN_VERTEX_DECLARATIONS = `
     for (int waveIndex = 0; waveIndex < ${GPU_TERRAIN_IMPACT_WAVES}; waveIndex += 1) {
       if (float(waveIndex) >= impactWaveCount) break;
       vec4 placement = readImpactTexel(waveIndex, 0);
-      vec4 animation = readImpactTexel(waveIndex, 1);
-      vec4 shape = readImpactTexel(waveIndex, 2);
-      vec4 tint = readImpactTexel(waveIndex, 3);
+      vec4 shape = readImpactTexel(waveIndex, 1);
       if (shape.w < 0.5) continue;
       vec2 delta = gridUv - placement.xy;
+      float axisX = mix(0.78, 1.42, gpuTerrainHash(vec2(shape.z, 0.17), 11.0));
+      float axisY = mix(0.78, 1.42, gpuTerrainHash(vec2(shape.z, 0.63), 29.0));
+      float rotation = gpuTerrainHash(vec2(shape.z, 0.91), 47.0) * 6.2831853;
+      vec2 rotationVector = vec2(cos(rotation), sin(rotation));
       vec2 rotated = vec2(
-        delta.x * animation.x + delta.y * animation.y,
-        -delta.x * animation.y + delta.y * animation.x
+        delta.x * rotationVector.x + delta.y * rotationVector.y,
+        -delta.x * rotationVector.y + delta.y * rotationVector.x
       );
-      float distanceToCenter = length(rotated / max(placement.zw, vec2(0.01)));
-      float radius = animation.z * shape.x;
+      float distanceToCenter = length(rotated / vec2(axisX, axisY));
+      float radius = placement.z * shape.x;
       float band = max(0.006, 0.018 * shape.y);
       float crest = (1.0 - smoothstep(band, band * 2.1, abs(distanceToCenter - radius)))
-        * animation.w;
+        * placement.w;
       float variation = mix(0.62, 1.28, gpuTerrainHash(gridUv * 521.0, shape.z));
       impactLift = max(impactLift, crest * variation);
       if (crest > impactGlowValue) {
         impactGlowValue = crest;
-        impactTintValue = tint.rgb;
+        impactTintValue = impactColors[waveIndex];
       }
       float coreRadius = max(0.02, shape.x * 0.5);
       float core = 1.0 - smoothstep(0.0, coreRadius, distanceToCenter);
-      float resonance = core * mix(audioMid, audioTreble, 0.45) * animation.w
+      float resonance = core * mix(audioMid, audioTreble, 0.45) * placement.w
         * (0.72 + 0.28 * sin(terrainTime * terrainMotionSpeed * 4.0 + shape.z));
       impactLift = max(impactLift, resonance * 1.35);
       pulseGlow = max(pulseGlow, resonance * 0.9);
