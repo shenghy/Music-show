@@ -75,6 +75,16 @@ describe('post-impact resonance focus', () => {
     expect(sampleResonanceAmplitude(true, 0, 1)).toBe(1);
   });
 
+  it('lets the renderer override sparse activation and amplitude without changing defaults', () => {
+    const seed = createGridMotionSeed(11);
+    const baseline = sampleLocalGridPulse(seed, 0.72, 0.9, 2);
+    const focused = sampleLocalGridPulse(seed, 0.72, 0.9, 2, 1, 2);
+    const suppressed = sampleLocalGridPulse(seed, 0.72, 0.9, 2, 0.004, 1);
+    expect(focused).toBeGreaterThan(baseline);
+    expect(suppressed).toBeLessThan(focused);
+    expect(sampleLocalGridPulse(seed, 0.72, 0.9, 2)).toBe(baseline);
+  });
+
   it('doubles only the impact lift scale and bounds invalid inputs', () => {
     expect(scaleImpactLift(0.5, 1)).toBeCloseTo(5.8);
     expect(scaleImpactLift(1, 1)).toBeCloseTo(11.6);

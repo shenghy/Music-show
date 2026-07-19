@@ -86,7 +86,9 @@ export function sampleLocalGridPulse(
   seed: GridMotionSeed,
   mid: number,
   treble: number,
-  elapsed: number
+  elapsed: number,
+  sparseWeightOverride = Number.NaN,
+  amplitude = 1
 ): number {
   const midEnergy = clampFinite(mid, 0, 1);
   const trebleEnergy = clampFinite(treble, 0, 1);
@@ -105,8 +107,11 @@ export function sampleLocalGridPulse(
     0.5 + 0.5 * Math.sin(time * 0.46 + phase * 11.7),
     2
   );
-  const sparseWeight = sampleSparseWeight(weight);
-  return clampFinite(energy * sparseWeight * pulse * rotatingGroup, 0, 1);
+  const sparseWeight = Number.isFinite(sparseWeightOverride)
+    ? clampFinite(sparseWeightOverride, 0, 1)
+    : sampleSparseWeight(weight);
+  const gain = clampFinite(amplitude, 0, 2);
+  return clampFinite(energy * sparseWeight * pulse * rotatingGroup * gain, 0, 1);
 }
 
 function sampleSparseWeight(weight: number): number {

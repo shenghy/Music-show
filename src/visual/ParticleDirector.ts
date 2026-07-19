@@ -68,8 +68,13 @@ import {
 } from './reactorThemes';
 import {
   createGridMotionSeed,
+  isInsideImpactResonance,
   sampleBassDrumhead,
+  sampleImpactResonanceEnvelope,
   sampleLocalGridPulse,
+  sampleResonanceAmplitude,
+  sampleResonanceSparseWeight,
+  scaleImpactLift,
   writeLocalPulseNeighborhood,
   type GridMotionSeed
 } from './musicGridMotion';
@@ -204,6 +209,11 @@ export function getGlassGridRenderConfig() {
     pulseColorAttributeComponents: 6,
     pulseColorUpdate: 'settingsOrTerrainRebuild',
     perFramePulseColorAllocations: 0,
+    impactLiftMultiplier: 2,
+    resonanceFocusDistribution: [0.8, 0.2],
+    resonanceDurationBeats: 4,
+    resonanceFocusLifetime: 'latestImpactOnly',
+    perFrameResonanceAllocations: 0,
     shellDepthWrite: false,
     sharedInstanceTransforms: true,
     faceOpacity: GLASS_LAYERS.faceOpacity,
@@ -353,6 +363,10 @@ export class ParticleDirector {
   private localMotionBandMixes = new Float32Array();
   private localPulseSource = new Float32Array();
   private localPulseNeighborhood = new Float32Array();
+  private resonanceInside = new Uint8Array();
+  private resonanceStartedAt = -1;
+  private resonanceBeatInterval = 0.62;
+  private resonanceInsideFraction = 0;
   private readonly localMotionSeed: GridMotionSeed = { weight: 0, phase: 0, bandMix: 0 };
   private gridSize = 0;
   private effectiveDensity: GridDensity;
@@ -666,15 +680,36 @@ export class ParticleDirector {
     this.updateTreblePeaks(features, elapsedTime);
     const bassImpactFlash = this.updateBassImpacts(features, elapsedTime);
     const bassStrength = clampFinite(features.bassEnergy * sensitivity, 0, 1);
+    const resonanceEnvelope = this.resonanceStartedAt >= 0
+      ? sampleImpactResonanceEnvelope(
+        elapsedTime - this.resonanceStartedAt,
+        this.resonanceBeatInterval
+      )
+      : 0;
+    const resonanceMusicEnergy = Math.max(features.midEnergy, features.trebleEnergy);
     for (let index = 0; index < this.frames.length; index += 1) {
       this.localMotionSeed.weight = this.localMotionWeights[index];
       this.localMotionSeed.phase = this.localMotionPhases[index];
       this.localMotionSeed.bandMix = this.localMotionBandMixes[index];
+      const insideResonance = this.resonanceInside[index] === 1;
+      const resonanceSparseWeight = sampleResonanceSparseWeight(
+        this.localMotionWeights[index],
+        insideResonance,
+        this.resonanceInsideFraction,
+        resonanceEnvelope
+      );
+      const resonanceAmplitude = sampleResonanceAmplitude(
+        insideResonance,
+        resonanceEnvelope,
+        resonanceMusicEnergy
+      );
       this.localPulseSource[index] = sampleLocalGridPulse(
         this.localMotionSeed,
         features.midEnergy * sensitivity,
         features.trebleEnergy * sensitivity,
-        elapsedTime * this.settings.motionSpeed
+        elapsedTime * this.settings.motionSpeed,
+        resonanceSparseWeight,
+        resonanceAmplitude
       );
     }
     writeLocalPulseNeighborhood(
@@ -702,7 +737,7 @@ export class ParticleDirector {
         + this.treblePeakLift[index]);
       const targetHeight = Math.min(
         GRID_MAX_HEIGHT,
-        baseTargetHeight + this.bassImpactLift[index] * 5.8 * this.settings.terrainHeight
+        baseTargetHeight + scaleImpactLift(this.bassImpactLift[index], this.settings.terrainHeight)
       );
       const height = dampTerrainValue(this.heights[index] ?? 0.24, targetHeight, delta);
       this.heights[index] = height;
@@ -915,6 +950,9 @@ export class ParticleDirector {
     this.localMotionBandMixes = new Float32Array(count);
     this.localPulseSource = new Float32Array(count);
     this.localPulseNeighborhood = new Float32Array(count);
+    this.resonanceInside = new Uint8Array(count);
+    this.resonanceStartedAt = -1;
+    this.resonanceInsideFraction = 0;
     const geometry = new THREE.BoxGeometry(1, 1, 1);
     geometry.translate(0, 0.5, 0);
     geometry.setAttribute(
@@ -1229,6 +1267,18 @@ export class ParticleDirector {
         );
         this.bassImpactWaveCounts[slot] = waveCount;
         this.bassImpactWaveDurations[slot] = profile.duration;
+        const primaryWave = readBassImpactWave(
+          this.bassImpactWaves,
+          0,
+          waveOffset,
+          this.bassImpactWaveSample
+        );
+        this.captureImpactResonance(
+          center,
+          primaryWave,
+          elapsed,
+          decision.beatInterval
+        );
         const lastWave = readBassImpactWave(
           this.bassImpactWaves,
           waveCount - 1,
@@ -1244,6 +1294,41 @@ export class ParticleDirector {
       }
     }
     return maxFlash;
+  }
+
+  private captureImpactResonance(
+    center: number,
+    wave: BassImpactWave,
+    elapsed: number,
+    beatInterval: number
+  ): void {
+    if (this.gridSize <= 0 || center < 0) return;
+    const centerRow = Math.floor(center / this.gridSize) + wave.offsetY * this.gridSize;
+    const centerColumn = center % this.gridSize + wave.offsetX * this.gridSize;
+    const radius = this.gridSize * wave.radiusScale;
+    const cosine = Math.cos(wave.rotation);
+    const sine = Math.sin(wave.rotation);
+    let insideCount = 0;
+    for (let row = 0; row < this.gridSize; row += 1) {
+      for (let column = 0; column < this.gridSize; column += 1) {
+        const index = row * this.gridSize + column;
+        const distance = sampleEllipticalDistance(
+          row - centerRow,
+          column - centerColumn,
+          wave,
+          cosine,
+          sine
+        );
+        const inside = isInsideImpactResonance(distance, radius);
+        this.resonanceInside[index] = inside ? 1 : 0;
+        if (inside) insideCount += 1;
+      }
+    }
+    this.resonanceInsideFraction = insideCount / this.resonanceInside.length;
+    this.resonanceStartedAt = Number.isFinite(elapsed) ? Math.max(0, elapsed) : 0;
+    this.resonanceBeatInterval = Number.isFinite(beatInterval) && beatInterval > 0
+      ? beatInterval
+      : 0.62;
   }
 
   private writeBassSurfaceWave(slot: number, impactAge: number, musicStrength: number): number {
@@ -1371,6 +1456,10 @@ export class ParticleDirector {
     this.impactTint.fill(0);
     this.bassImpactPrimaryColors.fill(0);
     this.bassImpactSecondaryColors.fill(0);
+    this.resonanceInside.fill(0);
+    this.resonanceStartedAt = -1;
+    this.resonanceBeatInterval = 0.62;
+    this.resonanceInsideFraction = 0;
     this.bassImpactCursor = 0;
     for (let slot = 0; slot < MAX_BASS_IMPACTS; slot += 1) {
       this.bassImpactBeams[slot].visible = false;
