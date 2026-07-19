@@ -9,6 +9,7 @@ import {
   greatCircleDistance,
   mapSphericalTerrainSample,
   mapHorizonCoordinatesToNormal,
+  mapSquareToConcentricDisk,
   sampleProceduralEarth,
   type SphericalTerrainInput
 } from '../src/visual/sphericalTerrain';
@@ -44,6 +45,30 @@ const terrainInput = (
 });
 
 describe('spherical terrain sampling', () => {
+  it('maps the simulation square onto a finite symmetric unit disk', () => {
+    expect(mapSquareToConcentricDisk(0, 0)).toEqual([0, 0]);
+    expect(mapSquareToConcentricDisk(1, 0)).toEqual([1, 0]);
+    const vertical = mapSquareToConcentricDisk(0, 1);
+    expect(vertical[0]).toBeCloseTo(0, 12);
+    expect(vertical[1]).toBeCloseTo(1, 12);
+
+    const corner = mapSquareToConcentricDisk(1, 1);
+    expect(Math.hypot(...corner)).toBeCloseTo(1, 12);
+    expect(corner[0]).toBeCloseTo(Math.SQRT1_2, 12);
+    expect(corner[1]).toBeCloseTo(Math.SQRT1_2, 12);
+
+    for (const [x, y] of [[0.8, 0.3], [-0.8, 0.3], [0.8, -0.3], [-0.8, -0.3]]) {
+      const mapped = mapSquareToConcentricDisk(x, y);
+      expect(mapped.every(Number.isFinite)).toBe(true);
+      expect(Math.hypot(...mapped)).toBeLessThanOrEqual(1);
+    }
+    const positive = mapSquareToConcentricDisk(0.8, 0.3);
+    const negative = mapSquareToConcentricDisk(-0.8, -0.3);
+    expect(negative[0]).toBeCloseTo(-positive[0], 12);
+    expect(negative[1]).toBeCloseTo(-positive[1], 12);
+    expect(mapSquareToConcentricDisk(Number.NaN, Number.POSITIVE_INFINITY)).toEqual([0, 0]);
+  });
+
   it('limits the approved horizon sag to about 3.5 percent of its width', () => {
     const geometry = getHorizonPatchGeometry(430);
     const sag = getCircularSag(geometry.radius, geometry.surfaceWidth);

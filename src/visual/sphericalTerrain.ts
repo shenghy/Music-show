@@ -4,6 +4,7 @@ import {
 } from './reactorTerrain';
 
 export type Vec3Tuple = readonly [number, number, number];
+export type Vec2Tuple = readonly [number, number];
 
 export type SphericalTerrainInput = {
   readonly u: number;
@@ -61,6 +62,18 @@ export function getCircularSag(radius: number, chordWidth: number): number {
     throw new RangeError('radius and chordWidth must define a finite circle chord');
   }
   return radius - Math.sqrt(radius * radius - chordWidth * chordWidth / 4);
+}
+
+export function mapSquareToConcentricDisk(x: number, y: number): Vec2Tuple {
+  const a = clamp(finiteOr(x, 0), -1, 1);
+  const b = clamp(finiteOr(y, 0), -1, 1);
+  if (a === 0 && b === 0) return [0, 0];
+  const useX = Math.abs(a) > Math.abs(b);
+  const diskRadius = useX ? a : b;
+  const angle = useX
+    ? Math.PI / 4 * (b / a)
+    : Math.PI / 2 - Math.PI / 4 * (a / b);
+  return [diskRadius * Math.cos(angle), diskRadius * Math.sin(angle)];
 }
 
 export function getHorizonPatchGeometry(radius: number): HorizonPatchGeometry {
