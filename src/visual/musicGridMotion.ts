@@ -58,9 +58,13 @@ export function sampleResonanceSparseWeight(
   if (focus <= 0) return baseline;
 
   const area = clampFinite(insideFraction, 0.05, 0.95);
-  const probability = inside
-    ? clampFinite(BASE_ACTIVE_CORE_RATE * 0.8 / area, 0.01, 0.96)
-    : clampFinite(BASE_ACTIVE_CORE_RATE * 0.2 / (1 - area), 0.01, 0.96);
+  const insideProbability = clampFinite(BASE_ACTIVE_CORE_RATE * 0.8 / area, 0.01, 0.96);
+  const outsideProbability = clampFinite(
+    area * insideProbability * 0.25 / (1 - area),
+    0.001,
+    0.96
+  );
+  const probability = inside ? insideProbability : outsideProbability;
   const focused = weight >= 1 - probability ? 1 : 0.004;
   return baseline + (focused - baseline) * focus;
 }
@@ -77,7 +81,7 @@ export function sampleResonanceAmplitude(
 }
 
 export function scaleImpactLift(lift: number, terrainHeight: number): number {
-  return clampFinite(lift, 0, 1)
+  return clampFinite(lift, 0, 1.4)
     * IMPACT_LIFT_HEIGHT_SCALE
     * clampFinite(terrainHeight, 0, 2);
 }

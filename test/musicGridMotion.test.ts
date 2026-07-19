@@ -46,26 +46,10 @@ describe('post-impact resonance focus', () => {
   });
 
   it('concentrates approximately eighty percent of active cores inside the ellipse', () => {
-    let insideActive = 0;
-    let outsideActive = 0;
-    const count = 10_000;
-    const insideCount = 2_500;
-    for (let index = 0; index < count; index += 1) {
-      const inside = index < insideCount;
-      const weight = sampleResonanceSparseWeight(
-        createGridMotionSeed(index).weight,
-        inside,
-        insideCount / count,
-        1
-      );
-      if (weight > 0.02) {
-        if (inside) insideActive += 1;
-        else outsideActive += 1;
-      }
-    }
-    const insideShare = insideActive / (insideActive + outsideActive);
-    expect(insideShare).toBeGreaterThan(0.78);
-    expect(insideShare).toBeLessThan(0.82);
+    expect(measureInsideCoreShare(2_500, 10_000)).toBeGreaterThan(0.78);
+    expect(measureInsideCoreShare(2_500, 10_000)).toBeLessThan(0.82);
+    expect(measureInsideCoreShare(1_000, 10_000)).toBeGreaterThan(0.78);
+    expect(measureInsideCoreShare(1_000, 10_000)).toBeLessThan(0.82);
   });
 
   it('makes only inside pulses 1.8 to 2 times stronger', () => {
@@ -88,6 +72,7 @@ describe('post-impact resonance focus', () => {
   it('doubles only the impact lift scale and bounds invalid inputs', () => {
     expect(scaleImpactLift(0.5, 1)).toBeCloseTo(5.8);
     expect(scaleImpactLift(1, 1)).toBeCloseTo(11.6);
+    expect(scaleImpactLift(1.4, 1)).toBeCloseTo(16.24);
     expect(isInsideImpactResonance(9.9, 10)).toBe(true);
     expect(isInsideImpactResonance(10.1, 10)).toBe(false);
     const values = [
@@ -100,6 +85,25 @@ describe('post-impact resonance focus', () => {
     expect(values.every((value) => value >= 0)).toBe(true);
   });
 });
+
+function measureInsideCoreShare(insideCount: number, count: number): number {
+  let insideActive = 0;
+  let outsideActive = 0;
+  for (let index = 0; index < count; index += 1) {
+    const inside = index < insideCount;
+    const weight = sampleResonanceSparseWeight(
+      createGridMotionSeed(index).weight,
+      inside,
+      insideCount / count,
+      1
+    );
+    if (weight > 0.02) {
+      if (inside) insideActive += 1;
+      else outsideActive += 1;
+    }
+  }
+  return insideActive / (insideActive + outsideActive);
+}
 
 describe('stable local grid motion', () => {
   it('propagates a sparse pulse into two decaying neighbor rings', () => {
