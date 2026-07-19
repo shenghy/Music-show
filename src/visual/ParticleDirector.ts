@@ -219,6 +219,7 @@ export function getGlassGridRenderConfig() {
     resonanceMaximumMusicMultiplier: 3,
     resonanceEnergyReleaseBeats: 2.5,
     resonanceEnergyReset: 'latestImpactOrTerrainRebuild',
+    resonanceGainStage: 'afterNeighborhoodPropagation',
     preallocatedResonanceArrays: 2,
     perFrameAccumulationAllocations: 0,
     perFrameResonanceAllocations: 0,
@@ -724,14 +725,7 @@ export class ParticleDirector {
         this.resonanceBeatInterval
       );
       this.resonanceEnergy[index] = nextResonanceEnergy;
-      const resonanceAmplitude = sampleAccumulatedResonanceMultiplier(
-        nextResonanceEnergy * resonanceEnvelope,
-        this.localMotionWeights[index],
-        this.localMotionPhases[index],
-        elapsedTime * this.settings.motionSpeed,
-        resonanceMusicEnergy
-      );
-      this.localPulseSource[index] = Math.min(3, basePulse * resonanceAmplitude);
+      this.localPulseSource[index] = basePulse;
     }
     writeLocalPulseNeighborhood(
       this.localPulseSource,
@@ -744,7 +738,18 @@ export class ParticleDirector {
     let pulseTopGlowCount = 0;
     for (let index = 0; index < this.frames.length; index += 1) {
       const frame = this.frames[index];
-      const localPulseGlow = clampFinite(this.localPulseNeighborhood[index], 0, 1);
+      const resonanceAmplitude = sampleAccumulatedResonanceMultiplier(
+        this.resonanceEnergy[index] * resonanceEnvelope,
+        this.localMotionWeights[index],
+        this.localMotionPhases[index],
+        elapsedTime * this.settings.motionSpeed,
+        resonanceMusicEnergy
+      );
+      const localPulseHeight = Math.min(
+        3,
+        this.localPulseNeighborhood[index] * resonanceAmplitude
+      );
+      const localPulseGlow = clampFinite(localPulseHeight, 0, 1);
       this.pulseGlow[index] = localPulseGlow;
       maxPulseGlow = Math.max(maxPulseGlow, localPulseGlow);
       this.sampleInput.u = frame.u;
@@ -754,7 +759,7 @@ export class ParticleDirector {
       mapSphericalTerrainSample(this.sampleInput, this.sample);
       const baseTargetHeight = Math.min(GRID_MAX_HEIGHT, getUniformGridBaseHeight(elapsedTime)
         + this.drumheadWeights[index] * bassStrength * 3.2 * this.settings.terrainHeight
-        + this.localPulseNeighborhood[index] * VISUAL_RESPONSE.localStretch * this.settings.terrainHeight
+        + localPulseHeight * VISUAL_RESPONSE.localStretch * this.settings.terrainHeight
         + this.treblePeakLift[index]);
       const targetHeight = Math.min(
         GRID_MAX_HEIGHT,

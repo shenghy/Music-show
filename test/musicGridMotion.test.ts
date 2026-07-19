@@ -175,19 +175,6 @@ describe('stable local grid motion', () => {
     expect(target[0]).toBe(0);
   });
 
-  it('preserves accumulated core height above the normal one-times pulse range', () => {
-    const source = new Float32Array(5 * 5);
-    const target = new Float32Array(5 * 5);
-    source[12] = 2.4;
-
-    writeLocalPulseNeighborhood(source, 5, 0, target);
-
-    expect(target[12]).toBeCloseTo(2.4);
-    expect(target[13]).toBeGreaterThan(0.7);
-    expect(target[13]).toBeLessThan(target[12]);
-    expect(target.every((value) => Number.isFinite(value) && value >= 0 && value <= 3)).toBe(true);
-  });
-
   it('clips neighborhood propagation safely at grid edges', () => {
     const source = new Float32Array(5 * 5);
     const target = new Float32Array(5 * 5);

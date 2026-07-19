@@ -173,7 +173,7 @@ export function writeLocalPulseNeighborhood(
   const time = Number.isFinite(elapsed) ? Math.max(0, elapsed) : 0;
   const count = Math.min(source.length, target.length, gridSize * gridSize);
   for (let index = 0; index < count; index += 1) {
-    const pulse = clampFinite(source[index], 0, 3);
+    const pulse = clampFinite(source[index], 0, 1);
     if (pulse <= 0.01) {
       continue;
     }

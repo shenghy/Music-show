@@ -94,6 +94,7 @@ describe('planet horizon camera rig', () => {
       resonanceMaximumMusicMultiplier: 3,
       resonanceEnergyReleaseBeats: 2.5,
       resonanceEnergyReset: 'latestImpactOrTerrainRebuild',
+      resonanceGainStage: 'afterNeighborhoodPropagation',
       preallocatedResonanceArrays: 2,
       perFrameAccumulationAllocations: 0,
       perFrameResonanceAllocations: 0,
