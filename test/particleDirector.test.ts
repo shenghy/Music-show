@@ -193,8 +193,12 @@ describe('planet horizon camera rig', () => {
   });
 
   it('lifts the camera with bass energy', () => {
+    const quietRig = getHorizonCameraRig(false, quietFeatures, 4);
+    expect(quietRig.height).toBe(27);
+    expect(quietRig.radius).toBe(76);
+    expect(quietRig.lookAtY).toBe(1);
     expect(getHorizonCameraRig(false, activeFeatures, 4).height)
-      .toBeGreaterThan(getHorizonCameraRig(false, quietFeatures, 4).height);
+      .toBeGreaterThan(quietRig.height);
   });
 
   it('only changes azimuth when rotation is enabled', () => {

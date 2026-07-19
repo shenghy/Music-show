@@ -306,7 +306,7 @@ export function getHorizonCameraRig(
   return {
     azimuth: rotation ? Math.sin(safeElapsed * 0.08) * 0.12 : 0,
     radius: 76 - beat * 4.8,
-    height: 23 + bass * 3.4,
+    height: 27 + bass * 3.4,
     lookAtY: 1 + volume * 1.4
   };
 }
