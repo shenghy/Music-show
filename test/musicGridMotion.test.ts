@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   createGridMotionSeed,
+  isInsideImpactResonance,
   sampleBassDrumhead,
+  sampleImpactResonanceEnvelope,
   sampleLocalGridPulse,
+  sampleResonanceAmplitude,
+  sampleResonanceSparseWeight,
+  scaleImpactLift,
   writeLocalPulseNeighborhood
 } from '../src/visual/musicGridMotion';
 
@@ -27,6 +32,62 @@ describe('bass drumhead motion', () => {
 
     expect(values.every(Number.isFinite)).toBe(true);
     expect(values.every((value) => value >= 0 && value <= 1)).toBe(true);
+  });
+});
+
+describe('post-impact resonance focus', () => {
+  it('holds for one beat and fades continuously to zero after four beats', () => {
+    expect(sampleImpactResonanceEnvelope(0, 0.5)).toBe(1);
+    expect(sampleImpactResonanceEnvelope(0.5, 0.5)).toBe(1);
+    expect(sampleImpactResonanceEnvelope(1, 0.5)).toBeGreaterThan(0);
+    expect(sampleImpactResonanceEnvelope(1.5, 0.5)).toBeGreaterThan(0);
+    expect(sampleImpactResonanceEnvelope(2, 0.5)).toBe(0);
+    expect(sampleImpactResonanceEnvelope(3, 0.5)).toBe(0);
+  });
+
+  it('concentrates approximately eighty percent of active cores inside the ellipse', () => {
+    let insideActive = 0;
+    let outsideActive = 0;
+    const count = 10_000;
+    const insideCount = 2_500;
+    for (let index = 0; index < count; index += 1) {
+      const inside = index < insideCount;
+      const weight = sampleResonanceSparseWeight(
+        createGridMotionSeed(index).weight,
+        inside,
+        insideCount / count,
+        1
+      );
+      if (weight > 0.02) {
+        if (inside) insideActive += 1;
+        else outsideActive += 1;
+      }
+    }
+    const insideShare = insideActive / (insideActive + outsideActive);
+    expect(insideShare).toBeGreaterThan(0.78);
+    expect(insideShare).toBeLessThan(0.82);
+  });
+
+  it('makes only inside pulses 1.8 to 2 times stronger', () => {
+    expect(sampleResonanceAmplitude(true, 1, 0)).toBeCloseTo(1.8);
+    expect(sampleResonanceAmplitude(true, 1, 1)).toBeCloseTo(2);
+    expect(sampleResonanceAmplitude(false, 1, 1)).toBe(1);
+    expect(sampleResonanceAmplitude(true, 0, 1)).toBe(1);
+  });
+
+  it('doubles only the impact lift scale and bounds invalid inputs', () => {
+    expect(scaleImpactLift(0.5, 1)).toBeCloseTo(5.8);
+    expect(scaleImpactLift(1, 1)).toBeCloseTo(11.6);
+    expect(isInsideImpactResonance(9.9, 10)).toBe(true);
+    expect(isInsideImpactResonance(10.1, 10)).toBe(false);
+    const values = [
+      sampleImpactResonanceEnvelope(Number.NaN, 0),
+      sampleResonanceSparseWeight(Number.NaN, true, Infinity, Number.NaN),
+      sampleResonanceAmplitude(true, Infinity, Number.NaN),
+      scaleImpactLift(Number.NaN, Infinity)
+    ];
+    expect(values.every(Number.isFinite)).toBe(true);
+    expect(values.every((value) => value >= 0)).toBe(true);
   });
 });
 

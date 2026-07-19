@@ -4,6 +4,10 @@ export type GridMotionSeed = {
   bandMix: number;
 };
 
+export const IMPACT_LIFT_HEIGHT_SCALE = 11.6;
+const BASE_ACTIVE_CORE_RATE = 0.16;
+const SAFE_BEAT_INTERVAL = 0.62;
+
 export function createGridMotionSeed(index: number): GridMotionSeed {
   const safeIndex = Number.isFinite(index) ? Math.max(0, Math.floor(index)) : 0;
   return {
@@ -23,6 +27,59 @@ export function sampleBassDrumhead(u: number, v: number, bass: number): number {
   const distance = Math.hypot(x, y);
   const radial = 1 - smoothstep(0.15, 1.25, distance);
   return clampFinite(energy * (0.28 + radial * 0.72), 0, 1);
+}
+
+export function sampleImpactResonanceEnvelope(age: number, beatInterval: number): number {
+  const safeAge = Number.isFinite(age) ? Math.max(0, age) : 0;
+  const interval = Number.isFinite(beatInterval) && beatInterval > 0
+    ? beatInterval
+    : SAFE_BEAT_INTERVAL;
+  const beats = safeAge / interval;
+  if (beats <= 1) return 1;
+  if (beats >= 4) return 0;
+  return 1 - smoothstep(1, 4, beats);
+}
+
+export function isInsideImpactResonance(distance: number, radius: number): boolean {
+  const safeDistance = Number.isFinite(distance) ? Math.max(0, distance) : Number.POSITIVE_INFINITY;
+  const safeRadius = Number.isFinite(radius) ? Math.max(0, radius) : 0;
+  return safeRadius > 0 && safeDistance <= safeRadius;
+}
+
+export function sampleResonanceSparseWeight(
+  seedWeight: number,
+  inside: boolean,
+  insideFraction: number,
+  envelope: number
+): number {
+  const weight = clampFinite(seedWeight, 0, 1);
+  const focus = clampFinite(envelope, 0, 1);
+  const baseline = sampleSparseWeight(weight);
+  if (focus <= 0) return baseline;
+
+  const area = clampFinite(insideFraction, 0.05, 0.95);
+  const probability = inside
+    ? clampFinite(BASE_ACTIVE_CORE_RATE * 0.8 / area, 0.01, 0.96)
+    : clampFinite(BASE_ACTIVE_CORE_RATE * 0.2 / (1 - area), 0.01, 0.96);
+  const focused = weight >= 1 - probability ? 1 : 0.004;
+  return baseline + (focused - baseline) * focus;
+}
+
+export function sampleResonanceAmplitude(
+  inside: boolean,
+  envelope: number,
+  musicEnergy: number
+): number {
+  if (!inside) return 1;
+  const focus = clampFinite(envelope, 0, 1);
+  const energy = clampFinite(musicEnergy, 0, 1);
+  return 1 + focus * (0.8 + energy * 0.2);
+}
+
+export function scaleImpactLift(lift: number, terrainHeight: number): number {
+  return clampFinite(lift, 0, 1)
+    * IMPACT_LIFT_HEIGHT_SCALE
+    * clampFinite(terrainHeight, 0, 2);
 }
 
 export function sampleLocalGridPulse(
@@ -48,8 +105,12 @@ export function sampleLocalGridPulse(
     0.5 + 0.5 * Math.sin(time * 0.46 + phase * 11.7),
     2
   );
-  const sparseWeight = 0.004 + smoothstep(0.84, 0.99, weight) * 0.996;
+  const sparseWeight = sampleSparseWeight(weight);
   return clampFinite(energy * sparseWeight * pulse * rotatingGroup, 0, 1);
+}
+
+function sampleSparseWeight(weight: number): number {
+  return 0.004 + smoothstep(0.84, 0.99, clampFinite(weight, 0, 1)) * 0.996;
 }
 
 export function writeLocalPulseNeighborhood(
