@@ -8,6 +8,7 @@ import {
   sampleAccumulatedResonanceMultiplier,
   sampleImpactResonanceEnvelope,
   sampleLocalGridPulse,
+  sampleResonanceFrameDelta,
   sampleResonanceSparseWeight,
   scaleImpactLift,
   writeLocalPulseNeighborhood
@@ -69,6 +70,21 @@ describe('post-impact resonance focus', () => {
     }
     expect(energy).toBeCloseTo(0, 5);
     expect(advanceCompactResonanceEnergy(0.8, 0, 1, 0.25, beatInterval)).toBeLessThan(0.8);
+  });
+
+  it('releases over the same musical duration at low and high frame rates', () => {
+    const beatInterval = 0.5;
+    for (const fps of [15, 30, 60, 120, 240, 360]) {
+      let energy = 1;
+      const frames = Math.ceil(beatInterval * 2.5 * fps);
+      for (let frame = 0; frame < frames; frame += 1) {
+        energy = advanceCompactResonanceEnergy(energy, 1, 0, 1 / fps, beatInterval);
+      }
+      expect(energy).toBeCloseTo(0, 4);
+    }
+    expect(sampleResonanceFrameDelta(10 + 1 / 360, 10)).toBeCloseTo(1 / 360);
+    expect(sampleResonanceFrameDelta(10 + 1 / 15, 10)).toBeCloseTo(1 / 15);
+    expect(sampleResonanceFrameDelta(20, 10)).toBe(0.25);
   });
 
   it('turns accumulated energy into irregular but bounded three-times height gain', () => {

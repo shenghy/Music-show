@@ -87,7 +87,7 @@ export function advanceCompactResonanceEnergy(
   const current = clampFinite(currentEnergy, 0, 1);
   const weight = clampFinite(coreWeight, 0, 1);
   const pulse = clampFinite(pulseStrength, 0, 1);
-  const frameDelta = clampFinite(delta, 0, 0.05);
+  const frameDelta = clampFinite(delta, 0, 0.25);
   const interval = Number.isFinite(beatInterval) && beatInterval > 0
     ? Math.max(0.2, beatInterval)
     : SAFE_BEAT_INTERVAL;
@@ -95,6 +95,12 @@ export function advanceCompactResonanceEnergy(
   const injection = activePulse * (0.62 / interval) * frameDelta;
   const release = frameDelta / (interval * 2.5) * (1 - activePulse * 0.85);
   return clampFinite(current + injection - release, 0, 1);
+}
+
+export function sampleResonanceFrameDelta(elapsed: number, previousElapsed: number): number {
+  const current = Number.isFinite(elapsed) ? Math.max(0, elapsed) : 0;
+  const previous = Number.isFinite(previousElapsed) ? Math.max(0, previousElapsed) : current;
+  return clampFinite(current - previous, 0, 0.25);
 }
 
 export function sampleAccumulatedResonanceMultiplier(

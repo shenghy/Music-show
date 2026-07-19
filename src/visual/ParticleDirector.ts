@@ -75,6 +75,7 @@ import {
   sampleCompactResonanceWeight,
   sampleImpactResonanceEnvelope,
   sampleLocalGridPulse,
+  sampleResonanceFrameDelta,
   sampleResonanceSparseWeight,
   scaleImpactLift,
   writeLocalPulseNeighborhood,
@@ -219,6 +220,9 @@ export function getGlassGridRenderConfig() {
     resonanceMaximumMusicMultiplier: 3,
     resonanceEnergyReleaseBeats: 2.5,
     resonanceEnergyReset: 'latestImpactOrTerrainRebuild',
+    resonanceEnergyInput: 'postNeighborhoodPulse',
+    resonanceTailGate: 'storedEnergyOnly',
+    resonanceDeltaSource: 'elapsedTimeWithoutMinimumClamp',
     resonanceGainStage: 'afterNeighborhoodPropagation',
     preallocatedResonanceArrays: 2,
     perFrameAccumulationAllocations: 0,
@@ -665,6 +669,7 @@ export class ParticleDirector {
 
   update(features: AudioFeatures, elapsedTime: number, insight: SongInsight): void {
     const frameStart = performance.now();
+    const resonanceDelta = sampleResonanceFrameDelta(elapsedTime, this.lastElapsed);
     const delta = Math.min(0.05, Math.max(1 / 240, elapsedTime - this.lastElapsed || 1 / 60));
     this.lastElapsed = elapsedTime;
     const requestedSceneTheme = resolveReactorTheme(this.settings.reactorTheme, insight.theme);
@@ -717,14 +722,6 @@ export class ParticleDirector {
         resonanceSparseWeight,
         1
       );
-      const nextResonanceEnergy = advanceCompactResonanceEnergy(
-        this.resonanceEnergy[index],
-        this.resonanceCoreWeight[index] * resonanceEnvelope,
-        basePulse,
-        delta,
-        this.resonanceBeatInterval
-      );
-      this.resonanceEnergy[index] = nextResonanceEnergy;
       this.localPulseSource[index] = basePulse;
     }
     writeLocalPulseNeighborhood(
@@ -738,8 +735,16 @@ export class ParticleDirector {
     let pulseTopGlowCount = 0;
     for (let index = 0; index < this.frames.length; index += 1) {
       const frame = this.frames[index];
+      const nextResonanceEnergy = advanceCompactResonanceEnergy(
+        this.resonanceEnergy[index],
+        this.resonanceCoreWeight[index] * resonanceEnvelope,
+        this.localPulseNeighborhood[index],
+        resonanceDelta,
+        this.resonanceBeatInterval
+      );
+      this.resonanceEnergy[index] = nextResonanceEnergy;
       const resonanceAmplitude = sampleAccumulatedResonanceMultiplier(
-        this.resonanceEnergy[index] * resonanceEnvelope,
+        nextResonanceEnergy,
         this.localMotionWeights[index],
         this.localMotionPhases[index],
         elapsedTime * this.settings.motionSpeed,
