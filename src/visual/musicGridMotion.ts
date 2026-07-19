@@ -80,6 +80,38 @@ export function sampleResonanceAmplitude(
   return 1 + focus * (0.8 + energy * 0.2);
 }
 
+export function sampleResonanceDomeMultiplier(normalizedDistance: number): number {
+  const distance = Number.isFinite(normalizedDistance)
+    ? Math.max(0, normalizedDistance)
+    : Number.POSITIVE_INFINITY;
+  if (distance > 1) return 1;
+  const centerWeight = 1 - smoothstep(0, 1, distance);
+  return 1.25 + centerWeight * 0.75;
+}
+
+export function sampleResonanceIrregularMultiplier(
+  baseMultiplier: number,
+  seedWeight: number,
+  phase: number,
+  elapsed: number,
+  envelope: number,
+  musicEnergy: number
+): number {
+  const base = clampFinite(baseMultiplier, 1, 2);
+  const focus = clampFinite(envelope, 0, 1);
+  if (base <= 1 || focus <= 0) return 1;
+
+  const seed = clampFinite(seedWeight, 0, 1);
+  const safePhase = clampFinite(phase, 0, 1);
+  const time = Number.isFinite(elapsed) ? Math.max(0, elapsed) : 0;
+  const energy = clampFinite(musicEnergy, 0, 1);
+  const dynamicWave = 0.5 + 0.5 * Math.sin(
+    time * (3.4 + energy * 3.6) + safePhase * Math.PI * 2
+  );
+  const irregular = 0.65 + seed * 0.3 + dynamicWave * 0.2;
+  return 1 + (base - 1) * irregular * focus;
+}
+
 export function scaleImpactLift(lift: number, terrainHeight: number): number {
   return clampFinite(lift, 0, 1.4)
     * IMPACT_LIFT_HEIGHT_SCALE

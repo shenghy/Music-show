@@ -5,6 +5,8 @@ import {
   sampleBassDrumhead,
   sampleImpactResonanceEnvelope,
   sampleLocalGridPulse,
+  sampleResonanceDomeMultiplier,
+  sampleResonanceIrregularMultiplier,
   sampleResonanceAmplitude,
   sampleResonanceSparseWeight,
   scaleImpactLift,
@@ -36,6 +38,52 @@ describe('bass drumhead motion', () => {
 });
 
 describe('post-impact resonance focus', () => {
+  it('forms a smooth monotonic dome from center to ellipse edge', () => {
+    expect(sampleResonanceDomeMultiplier(0)).toBeCloseTo(2);
+    expect(sampleResonanceDomeMultiplier(0.5)).toBeGreaterThan(1.5);
+    expect(sampleResonanceDomeMultiplier(0.5)).toBeLessThan(1.8);
+    expect(sampleResonanceDomeMultiplier(1)).toBeCloseTo(1.25);
+    expect(sampleResonanceDomeMultiplier(1.01)).toBe(1);
+
+    const samples = Array.from({ length: 21 }, (_, index) =>
+      sampleResonanceDomeMultiplier(index / 20)
+    );
+    expect(samples.every((value, index) => index === 0 || value <= samples[index - 1])).toBe(true);
+  });
+
+  it('creates deterministic same-distance height differences within safe ranges', () => {
+    const centerLow = sampleResonanceIrregularMultiplier(2, 0, 0.75, 0, 1, 0);
+    const centerHigh = sampleResonanceIrregularMultiplier(2, 1, 0.25, 0, 1, 1);
+    const edgeLow = sampleResonanceIrregularMultiplier(1.25, 0, 0.75, 0, 1, 0);
+    const edgeHigh = sampleResonanceIrregularMultiplier(1.25, 1, 0.25, 0, 1, 1);
+
+    expect(centerLow).toBeGreaterThanOrEqual(1.65);
+    expect(centerHigh).toBeLessThanOrEqual(2.15);
+    expect(edgeLow).toBeGreaterThan(1);
+    expect(edgeHigh).toBeLessThanOrEqual(1.3);
+
+    const sameDistance = [0.1, 0.5, 0.9].map((seed, index) =>
+      sampleResonanceIrregularMultiplier(1.65, seed, seed, index * 0.2, 1, 0.8)
+    );
+    expect(new Set(sameDistance).size).toBe(3);
+    expect(sampleResonanceIrregularMultiplier(1.65, 0.5, 0.3, 2, 1, 0.8))
+      .toBe(sampleResonanceIrregularMultiplier(1.65, 0.5, 0.3, 2, 1, 0.8));
+  });
+
+  it('fades radial variation back to normal and sanitizes invalid inputs', () => {
+    expect(sampleResonanceIrregularMultiplier(2, 0.5, 0.3, 2, 0, 1)).toBe(1);
+    expect(sampleResonanceIrregularMultiplier(1, 0.5, 0.3, 2, 1, 1)).toBe(1);
+    const values = [
+      sampleResonanceDomeMultiplier(Number.NaN),
+      sampleResonanceDomeMultiplier(Number.POSITIVE_INFINITY),
+      sampleResonanceIrregularMultiplier(
+        Number.NaN, Number.POSITIVE_INFINITY, Number.NaN, -Infinity, Infinity, Number.NaN
+      )
+    ];
+    expect(values.every(Number.isFinite)).toBe(true);
+    expect(values.every((value) => value >= 1)).toBe(true);
+  });
+
   it('holds for one beat and fades continuously to zero after four beats', () => {
     expect(sampleImpactResonanceEnvelope(0, 0.5)).toBe(1);
     expect(sampleImpactResonanceEnvelope(0.5, 0.5)).toBe(1);
