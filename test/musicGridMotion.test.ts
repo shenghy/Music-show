@@ -8,8 +8,6 @@ import {
   sampleAccumulatedResonanceMultiplier,
   sampleImpactResonanceEnvelope,
   sampleLocalGridPulse,
-  sampleResonanceDomeMultiplier,
-  sampleResonanceIrregularMultiplier,
   sampleResonanceSparseWeight,
   scaleImpactLift,
   writeLocalPulseNeighborhood
@@ -101,52 +99,6 @@ describe('post-impact resonance focus', () => {
     expect(values[2]).toBeLessThanOrEqual(3);
   });
 
-  it('forms a smooth monotonic dome from center to ellipse edge', () => {
-    expect(sampleResonanceDomeMultiplier(0)).toBeCloseTo(2);
-    expect(sampleResonanceDomeMultiplier(0.5)).toBeGreaterThan(1.5);
-    expect(sampleResonanceDomeMultiplier(0.5)).toBeLessThan(1.8);
-    expect(sampleResonanceDomeMultiplier(1)).toBeCloseTo(1.25);
-    expect(sampleResonanceDomeMultiplier(1.01)).toBe(1);
-
-    const samples = Array.from({ length: 21 }, (_, index) =>
-      sampleResonanceDomeMultiplier(index / 20)
-    );
-    expect(samples.every((value, index) => index === 0 || value <= samples[index - 1])).toBe(true);
-  });
-
-  it('creates deterministic same-distance height differences within safe ranges', () => {
-    const centerLow = sampleResonanceIrregularMultiplier(2, 0, 0.75, 0, 1, 0);
-    const centerHigh = sampleResonanceIrregularMultiplier(2, 1, 0.25, 0, 1, 1);
-    const edgeLow = sampleResonanceIrregularMultiplier(1.25, 0, 0.75, 0, 1, 0);
-    const edgeHigh = sampleResonanceIrregularMultiplier(1.25, 1, 0.25, 0, 1, 1);
-
-    expect(centerLow).toBeGreaterThanOrEqual(1.65);
-    expect(centerHigh).toBeLessThanOrEqual(2.15);
-    expect(edgeLow).toBeGreaterThan(1);
-    expect(edgeHigh).toBeLessThanOrEqual(1.3);
-
-    const sameDistance = [0.1, 0.5, 0.9].map((seed, index) =>
-      sampleResonanceIrregularMultiplier(1.65, seed, seed, index * 0.2, 1, 0.8)
-    );
-    expect(new Set(sameDistance).size).toBe(3);
-    expect(sampleResonanceIrregularMultiplier(1.65, 0.5, 0.3, 2, 1, 0.8))
-      .toBe(sampleResonanceIrregularMultiplier(1.65, 0.5, 0.3, 2, 1, 0.8));
-  });
-
-  it('fades radial variation back to normal and sanitizes invalid inputs', () => {
-    expect(sampleResonanceIrregularMultiplier(2, 0.5, 0.3, 2, 0, 1)).toBe(1);
-    expect(sampleResonanceIrregularMultiplier(1, 0.5, 0.3, 2, 1, 1)).toBe(1);
-    const values = [
-      sampleResonanceDomeMultiplier(Number.NaN),
-      sampleResonanceDomeMultiplier(Number.POSITIVE_INFINITY),
-      sampleResonanceIrregularMultiplier(
-        Number.NaN, Number.POSITIVE_INFINITY, Number.NaN, -Infinity, Infinity, Number.NaN
-      )
-    ];
-    expect(values.every(Number.isFinite)).toBe(true);
-    expect(values.every((value) => value >= 1)).toBe(true);
-  });
-
   it('holds for one beat and fades continuously to zero after four beats', () => {
     expect(sampleImpactResonanceEnvelope(0, 0.5)).toBe(1);
     expect(sampleImpactResonanceEnvelope(0.5, 0.5)).toBe(1);
@@ -182,7 +134,6 @@ describe('post-impact resonance focus', () => {
     const values = [
       sampleImpactResonanceEnvelope(Number.NaN, 0),
       sampleResonanceSparseWeight(Number.NaN, true, Infinity, Number.NaN),
-      sampleResonanceIrregularMultiplier(2, Infinity, Number.NaN, Infinity, Infinity, Number.NaN),
       scaleImpactLift(Number.NaN, Infinity)
     ];
     expect(values.every(Number.isFinite)).toBe(true);
@@ -222,6 +173,19 @@ describe('stable local grid motion', () => {
     expect(target[26]).toBeGreaterThan(0.08);
     expect(target[26]).toBeLessThan(target[25]);
     expect(target[0]).toBe(0);
+  });
+
+  it('preserves accumulated core height above the normal one-times pulse range', () => {
+    const source = new Float32Array(5 * 5);
+    const target = new Float32Array(5 * 5);
+    source[12] = 2.4;
+
+    writeLocalPulseNeighborhood(source, 5, 0, target);
+
+    expect(target[12]).toBeCloseTo(2.4);
+    expect(target[13]).toBeGreaterThan(0.7);
+    expect(target[13]).toBeLessThan(target[12]);
+    expect(target.every((value) => Number.isFinite(value) && value >= 0 && value <= 3)).toBe(true);
   });
 
   it('clips neighborhood propagation safely at grid edges', () => {

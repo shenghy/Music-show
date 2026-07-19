@@ -67,13 +67,14 @@ import {
   resolveReactorTheme
 } from './reactorThemes';
 import {
+  advanceCompactResonanceEnergy,
   createGridMotionSeed,
   isInsideImpactResonance,
+  sampleAccumulatedResonanceMultiplier,
   sampleBassDrumhead,
+  sampleCompactResonanceWeight,
   sampleImpactResonanceEnvelope,
   sampleLocalGridPulse,
-  sampleResonanceDomeMultiplier,
-  sampleResonanceIrregularMultiplier,
   sampleResonanceSparseWeight,
   scaleImpactLift,
   writeLocalPulseNeighborhood,
@@ -214,9 +215,12 @@ export function getGlassGridRenderConfig() {
     resonanceFocusDistribution: [0.8, 0.2],
     resonanceDurationBeats: 4,
     resonanceFocusLifetime: 'latestImpactOrTerrainRebuild',
-    resonanceRadialProfile: 'smoothDomeWithSeededVariation',
-    resonanceRadialMultipliers: { center: 2, edge: 1.25, outside: 1 },
-    perFrameRadialAllocations: 0,
+    resonanceCoreRadius: 0.5,
+    resonanceMaximumMusicMultiplier: 3,
+    resonanceEnergyReleaseBeats: 2.5,
+    resonanceEnergyReset: 'latestImpactOrTerrainRebuild',
+    preallocatedResonanceArrays: 2,
+    perFrameAccumulationAllocations: 0,
     perFrameResonanceAllocations: 0,
     shellDepthWrite: false,
     sharedInstanceTransforms: true,
@@ -368,7 +372,8 @@ export class ParticleDirector {
   private localPulseSource = new Float32Array();
   private localPulseNeighborhood = new Float32Array();
   private resonanceInside = new Uint8Array();
-  private resonanceRadialMultiplier = new Float32Array();
+  private resonanceCoreWeight = new Float32Array();
+  private resonanceEnergy = new Float32Array();
   private resonanceStartedAt = -1;
   private resonanceBeatInterval = 0.62;
   private resonanceInsideFraction = 0;
@@ -703,22 +708,30 @@ export class ParticleDirector {
         this.resonanceInsideFraction,
         resonanceEnvelope
       );
-      const resonanceAmplitude = sampleResonanceIrregularMultiplier(
-        this.resonanceRadialMultiplier[index],
-        this.localMotionWeights[index],
-        this.localMotionPhases[index],
-        elapsedTime * this.settings.motionSpeed,
-        resonanceEnvelope,
-        resonanceMusicEnergy
-      );
-      this.localPulseSource[index] = sampleLocalGridPulse(
+      const basePulse = sampleLocalGridPulse(
         this.localMotionSeed,
         features.midEnergy * sensitivity,
         features.trebleEnergy * sensitivity,
         elapsedTime * this.settings.motionSpeed,
         resonanceSparseWeight,
-        resonanceAmplitude
+        1
       );
+      const nextResonanceEnergy = advanceCompactResonanceEnergy(
+        this.resonanceEnergy[index],
+        this.resonanceCoreWeight[index] * resonanceEnvelope,
+        basePulse,
+        delta,
+        this.resonanceBeatInterval
+      );
+      this.resonanceEnergy[index] = nextResonanceEnergy;
+      const resonanceAmplitude = sampleAccumulatedResonanceMultiplier(
+        nextResonanceEnergy * resonanceEnvelope,
+        this.localMotionWeights[index],
+        this.localMotionPhases[index],
+        elapsedTime * this.settings.motionSpeed,
+        resonanceMusicEnergy
+      );
+      this.localPulseSource[index] = Math.min(3, basePulse * resonanceAmplitude);
     }
     writeLocalPulseNeighborhood(
       this.localPulseSource,
@@ -959,8 +972,8 @@ export class ParticleDirector {
     this.localPulseSource = new Float32Array(count);
     this.localPulseNeighborhood = new Float32Array(count);
     this.resonanceInside = new Uint8Array(count);
-    this.resonanceRadialMultiplier = new Float32Array(count);
-    this.resonanceRadialMultiplier.fill(1);
+    this.resonanceCoreWeight = new Float32Array(count);
+    this.resonanceEnergy = new Float32Array(count);
     this.resonanceStartedAt = -1;
     this.resonanceInsideFraction = 0;
     const geometry = new THREE.BoxGeometry(1, 1, 1);
@@ -1319,6 +1332,7 @@ export class ParticleDirector {
     const cosine = Math.cos(wave.rotation);
     const sine = Math.sin(wave.rotation);
     let insideCount = 0;
+    this.resonanceEnergy.fill(0);
     for (let row = 0; row < this.gridSize; row += 1) {
       for (let column = 0; column < this.gridSize; column += 1) {
         const index = row * this.gridSize + column;
@@ -1331,7 +1345,7 @@ export class ParticleDirector {
         );
         const inside = isInsideImpactResonance(distance, radius);
         this.resonanceInside[index] = inside ? 1 : 0;
-        this.resonanceRadialMultiplier[index] = sampleResonanceDomeMultiplier(
+        this.resonanceCoreWeight[index] = sampleCompactResonanceWeight(
           radius > 0 ? distance / radius : Number.POSITIVE_INFINITY
         );
         if (inside) insideCount += 1;
@@ -1470,7 +1484,8 @@ export class ParticleDirector {
     this.bassImpactPrimaryColors.fill(0);
     this.bassImpactSecondaryColors.fill(0);
     this.resonanceInside.fill(0);
-    this.resonanceRadialMultiplier.fill(1);
+    this.resonanceCoreWeight.fill(0);
+    this.resonanceEnergy.fill(0);
     this.resonanceStartedAt = -1;
     this.resonanceBeatInterval = 0.62;
     this.resonanceInsideFraction = 0;
