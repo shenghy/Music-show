@@ -51,6 +51,8 @@ export type HorizonPatchGeometry = {
   readonly radius: number;
   readonly surfaceWidth: number;
   readonly surfaceDepth: number;
+  readonly projectedRadius: number;
+  readonly capPolarAngle: number;
   readonly azimuthStart: number;
   readonly azimuthSpan: number;
   readonly polarSpan: number;
@@ -82,11 +84,14 @@ export function getHorizonPatchGeometry(radius: number): HorizonPatchGeometry {
   }
   const surfaceWidth = 120;
   const surfaceDepth = 96;
+  const projectedRadius = 84;
   const azimuthSpan = surfaceWidth / radius;
   return {
     radius,
     surfaceWidth,
     surfaceDepth,
+    projectedRadius,
+    capPolarAngle: Math.asin(projectedRadius / radius),
     azimuthStart: Math.PI / 2 - azimuthSpan / 2,
     azimuthSpan,
     polarSpan: surfaceDepth / radius
@@ -150,11 +155,12 @@ export function createHorizonPatchFrames(gridSize: number, radius: number): Sphe
 
   for (let depthIndex = 0; depthIndex < gridSize; depthIndex += 1) {
     const v = (depthIndex + 0.5) / gridSize;
-    const z = (v - 0.5) * geometry.surfaceDepth;
 
     for (let widthIndex = 0; widthIndex < gridSize; widthIndex += 1) {
       const u = (widthIndex + 0.5) / gridSize;
-      const x = (u - 0.5) * geometry.surfaceWidth;
+      const disk = mapSquareToConcentricDisk((u - 0.5) * 2, (v - 0.5) * 2);
+      const x = disk[0] * geometry.projectedRadius;
+      const z = disk[1] * geometry.projectedRadius;
       const y = Math.sqrt(Math.max(0, radius * radius - x * x - z * z));
       const normal: Vec3Tuple = [x / radius, y / radius, z / radius];
       const tangentLength = Math.hypot(normal[0], normal[1]) || 1;
@@ -179,16 +185,17 @@ export function createHorizonPatchFrames(gridSize: number, radius: number): Sphe
 }
 
 export function getHorizonPatchCellDimensions(
-  frame: SphereFrame,
+  _frame: SphereFrame,
   gridSize: number,
   radius: number
 ): SphereCellDimensions {
   validateSphereArguments(gridSize, radius);
   const geometry = getHorizonPatchGeometry(radius);
-  const gap = 0.78;
+  const cellSide = Math.sqrt(Math.PI * geometry.projectedRadius ** 2) / gridSize;
+  const gap = 0.9;
   return {
-    x: geometry.surfaceWidth / gridSize * gap,
-    z: geometry.surfaceDepth / gridSize * gap
+    x: cellSide * gap,
+    z: cellSide * gap
   };
 }
 

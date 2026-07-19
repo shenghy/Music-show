@@ -78,6 +78,25 @@ describe('spherical terrain sampling', () => {
     expect(geometry.polarSpan).toBeLessThan(0.25);
   });
 
+  it('overscans the former rectangle with a circular projected cap', () => {
+    const geometry = getHorizonPatchGeometry(430);
+    const formerCornerRadius = Math.hypot(
+      geometry.surfaceWidth / 2,
+      geometry.surfaceDepth / 2
+    );
+    expect(geometry.projectedRadius).toBe(84);
+    expect(geometry.projectedRadius).toBeGreaterThan(formerCornerRadius);
+
+    const frames = createHorizonPatchFrames(48, 430);
+    const projectedRadii = frames.map((frame) => Math.hypot(frame.position[0], frame.position[2]));
+    expect(Math.max(...projectedRadii)).toBeGreaterThan(geometry.projectedRadius * 0.97);
+    expect(Math.max(...projectedRadii)).toBeLessThanOrEqual(geometry.projectedRadius);
+    expect(Math.max(...frames.map((frame) => Math.abs(frame.position[0]))))
+      .toBeGreaterThan(geometry.projectedRadius * 0.95);
+    expect(Math.max(...frames.map((frame) => Math.abs(frame.position[2]))))
+      .toBeGreaterThan(geometry.projectedRadius * 0.95);
+  });
+
   it('keeps render angles shallow while preserving full map coordinates', () => {
     const frames = createHorizonPatchFrames(48, 430);
 
@@ -128,6 +147,10 @@ describe('spherical terrain sampling', () => {
     expect(polar.z).toBeGreaterThan(0);
     expect(lowerLatitude.x).toBeCloseTo(polar.x, 12);
     expect(lowerLatitude.z).toBeCloseTo(polar.z, 12);
+    expect(polar.x).toBeCloseTo(polar.z, 12);
+    const denser = getHorizonPatchCellDimensions(frames[0], 96, 430);
+    expect(denser.x).toBeLessThan(polar.x);
+    expect(denser.z).toBeLessThan(polar.z);
   });
 
   it('requires every spherical terrain control except the hotspot normal', () => {
