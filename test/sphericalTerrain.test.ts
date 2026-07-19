@@ -9,8 +9,9 @@ import {
   greatCircleDistance,
   mapSphericalTerrainSample,
   mapHorizonCoordinatesToNormal,
-  mapSquareToConcentricDisk,
+  mapSquareToCircularDisk,
   sampleProceduralEarth,
+  type SphereFrame,
   type SphericalTerrainInput
 } from '../src/visual/sphericalTerrain';
 
@@ -46,27 +47,39 @@ const terrainInput = (
 
 describe('spherical terrain sampling', () => {
   it('maps the simulation square onto a finite symmetric unit disk', () => {
-    expect(mapSquareToConcentricDisk(0, 0)).toEqual([0, 0]);
-    expect(mapSquareToConcentricDisk(1, 0)).toEqual([1, 0]);
-    const vertical = mapSquareToConcentricDisk(0, 1);
+    expect(mapSquareToCircularDisk(0, 0)).toEqual([0, 0]);
+    expect(mapSquareToCircularDisk(1, 0)).toEqual([1, 0]);
+    const vertical = mapSquareToCircularDisk(0, 1);
     expect(vertical[0]).toBeCloseTo(0, 12);
     expect(vertical[1]).toBeCloseTo(1, 12);
 
-    const corner = mapSquareToConcentricDisk(1, 1);
+    const corner = mapSquareToCircularDisk(1, 1);
     expect(Math.hypot(...corner)).toBeCloseTo(1, 12);
     expect(corner[0]).toBeCloseTo(Math.SQRT1_2, 12);
     expect(corner[1]).toBeCloseTo(Math.SQRT1_2, 12);
 
     for (const [x, y] of [[0.8, 0.3], [-0.8, 0.3], [0.8, -0.3], [-0.8, -0.3]]) {
-      const mapped = mapSquareToConcentricDisk(x, y);
+      const mapped = mapSquareToCircularDisk(x, y);
       expect(mapped.every(Number.isFinite)).toBe(true);
       expect(Math.hypot(...mapped)).toBeLessThanOrEqual(1);
     }
-    const positive = mapSquareToConcentricDisk(0.8, 0.3);
-    const negative = mapSquareToConcentricDisk(-0.8, -0.3);
+    const positive = mapSquareToCircularDisk(0.8, 0.3);
+    const negative = mapSquareToCircularDisk(-0.8, -0.3);
     expect(negative[0]).toBeCloseTo(-positive[0], 12);
     expect(negative[1]).toBeCloseTo(-positive[1], 12);
-    expect(mapSquareToConcentricDisk(Number.NaN, Number.POSITIVE_INFINITY)).toEqual([0, 0]);
+    expect(mapSquareToCircularDisk(Number.NaN, Number.POSITIVE_INFINITY)).toEqual([0, 0]);
+  });
+
+  it('keeps local derivatives continuous across the disk diagonals', () => {
+    const epsilon = 1e-4;
+    const derivative = (x: number, y: number) => {
+      const left = mapSquareToCircularDisk(x - epsilon, y);
+      const right = mapSquareToCircularDisk(x + epsilon, y);
+      return [(right[0] - left[0]) / (epsilon * 2), (right[1] - left[1]) / (epsilon * 2)];
+    };
+    const before = derivative(0.5 - epsilon * 2, 0.5);
+    const after = derivative(0.5 + epsilon * 2, 0.5);
+    expect(Math.hypot(before[0] - after[0], before[1] - after[1])).toBeLessThan(0.01);
   });
 
   it('limits the approved horizon sag to about 3.5 percent of its width', () => {
@@ -148,9 +161,46 @@ describe('spherical terrain sampling', () => {
     expect(lowerLatitude.x).toBeCloseTo(polar.x, 12);
     expect(lowerLatitude.z).toBeCloseTo(polar.z, 12);
     expect(polar.x).toBeCloseTo(polar.z, 12);
-    const denser = getHorizonPatchCellDimensions(frames[0], 96, 430);
+    const denseFrames = createHorizonPatchFrames(96, 430);
+    const denser = getHorizonPatchCellDimensions(denseFrames[0], 96, 430);
     expect(denser.x).toBeLessThan(polar.x);
     expect(denser.z).toBeLessThan(polar.z);
+  });
+
+  it('sizes circular-cap cells from local neighbor spacing without visible seams', () => {
+    const gridSize = 24;
+    const frames = createHorizonPatchFrames(gridSize, 430);
+    const horizontalRatios: number[] = [];
+    const verticalRatios: number[] = [];
+    const distance = (left: SphereFrame, right: SphereFrame) => Math.hypot(
+      left.position[0] - right.position[0],
+      left.position[1] - right.position[1],
+      left.position[2] - right.position[2]
+    );
+
+    for (let row = 0; row < gridSize; row += 1) {
+      for (let column = 0; column < gridSize; column += 1) {
+        const index = row * gridSize + column;
+        const dimensions = getHorizonPatchCellDimensions(frames[index], gridSize, 430);
+        if (column + 1 < gridSize) {
+          const next = index + 1;
+          const nextDimensions = getHorizonPatchCellDimensions(frames[next], gridSize, 430);
+          horizontalRatios.push(distance(frames[index], frames[next])
+            / ((dimensions.x + nextDimensions.x) * 0.5));
+        }
+        if (row + 1 < gridSize) {
+          const next = index + gridSize;
+          const nextDimensions = getHorizonPatchCellDimensions(frames[next], gridSize, 430);
+          verticalRatios.push(distance(frames[index], frames[next])
+            / ((dimensions.z + nextDimensions.z) * 0.5));
+        }
+      }
+    }
+
+    for (const ratio of [...horizontalRatios, ...verticalRatios]) {
+      expect(ratio).toBeGreaterThan(0.95);
+      expect(ratio).toBeLessThan(1.18);
+    }
   });
 
   it('requires every spherical terrain control except the hotspot normal', () => {

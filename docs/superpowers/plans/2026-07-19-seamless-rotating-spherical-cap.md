@@ -4,33 +4,30 @@
 
 **Goal:** Replace the rotating rectangular terrain patch with an axisymmetric circular spherical cap while preserving the existing square simulation topology and audio behavior.
 
-**Architecture:** `sphericalTerrain.ts` maps stable square `u/v` cells through a concentric square-to-disk transform before sphere projection. `ParticleDirector` reuses the resulting frames unchanged and replaces rectangular core/atmosphere meshes with matching subdivided disk geometry.
+**Architecture:** `sphericalTerrain.ts` maps stable square `u/v` cells through a smooth square-to-disk transform before sphere projection, then derives each cell's orientation and dimensions from local neighbors. `ParticleDirector` reuses the simulation topology and replaces rectangular core/atmosphere meshes with matching subdivided disk geometry.
 
 **Tech Stack:** TypeScript, Three.js, Vitest, React, Vite.
 
 ---
 
-### Task 1: Define and test the concentric disk mapping
+### Task 1: Define and test the smooth disk mapping
 
 **Files:**
 - Modify: `src/visual/sphericalTerrain.ts`
 - Modify: `test/sphericalTerrain.test.ts`
 
-- [ ] **Step 1: Write failing tests** for a new `mapSquareToConcentricDisk(x, y)` export. Require `[0,0] → [0,0]`, axis preservation, all four corners on the unit circle, symmetry, finite invalid-input fallback, and radius `<= 1`.
+- [ ] **Step 1: Write failing tests** for a new `mapSquareToCircularDisk(x, y)` export. Require `[0,0] → [0,0]`, axis preservation, all four corners on the unit circle, symmetry, finite invalid-input fallback, radius `<= 1`, and continuous derivatives across the diagonals.
 - [ ] **Step 2: Run RED:** `npx vitest run test/sphericalTerrain.test.ts`; expect an import/export failure.
 - [ ] **Step 3: Implement the Shirley–Chiu mapping:**
 
 ```ts
-export function mapSquareToConcentricDisk(x: number, y: number): Vec2Tuple {
+export function mapSquareToCircularDisk(x: number, y: number): Vec2Tuple {
   const a = clamp(finiteOr(x, 0), -1, 1);
   const b = clamp(finiteOr(y, 0), -1, 1);
-  if (a === 0 && b === 0) return [0, 0];
-  const useX = Math.abs(a) > Math.abs(b);
-  const radius = useX ? a : b;
-  const angle = useX
-    ? Math.PI / 4 * (b / a)
-    : Math.PI / 2 - Math.PI / 4 * (a / b);
-  return [radius * Math.cos(angle), radius * Math.sin(angle)];
+  return [
+    a * Math.sqrt(Math.max(0, 1 - b * b / 2)),
+    b * Math.sqrt(Math.max(0, 1 - a * a / 2))
+  ];
 }
 ```
 
@@ -47,11 +44,13 @@ export function mapSquareToConcentricDisk(x: number, y: number): Vec2Tuple {
 - [ ] **Step 2: Run RED:** `npx vitest run test/sphericalTerrain.test.ts`; expect rectangular-frame assertions to fail.
 - [ ] **Step 3: Update `getHorizonPatchGeometry`:** retain `surfaceWidth: 120` and `surfaceDepth: 96`, add `projectedRadius: 84` and derive the cap angle from `Math.asin(projectedRadius / radius)`.
 - [ ] **Step 4: Update `createHorizonPatchFrames`:** map each cell center with `mapSquareToConcentricDisk`, scale by `projectedRadius`, project with `sqrt(radius²-x²-z²)`, and retain `u/v` plus the existing tangent frame.
-- [ ] **Step 5: Update cell dimensions:**
+- [ ] **Step 5: Update cell dimensions and orientation:** sample each cell's left/right and lower/upper sphere points, align its tangent with the horizontal neighbor delta, and store `cellWidth` / `cellDepth` at 94% of the local neighbor distance.
 
 ```ts
-const cellSide = Math.sqrt(Math.PI * geometry.projectedRadius ** 2) / gridSize;
-return { x: cellSide * 0.9, z: cellSide * 0.9 };
+return {
+  x: frame.cellWidth ?? fallbackCellSide,
+  z: frame.cellDepth ?? fallbackCellSide
+};
 ```
 
 - [ ] **Step 6: Run GREEN:** `npx vitest run test/sphericalTerrain.test.ts`.
