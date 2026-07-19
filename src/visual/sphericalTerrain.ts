@@ -197,12 +197,12 @@ export function createHorizonPatchFrames(gridSize: number, radius: number): Sphe
           right[0] - left[0],
           right[1] - left[1],
           right[2] - left[2]
-        ) * 0.94,
+        ) * 1.08,
         cellDepth: Math.hypot(
           upper[0] - lower[0],
           upper[1] - lower[1],
           upper[2] - lower[2]
-        ) * 0.94
+        ) * 1.08
       });
     }
   }

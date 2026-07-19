@@ -1,4 +1,5 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
+import { GRID_COLUMN_WIDTH_SCALE } from '../src/visual/gridAppearance';
 import {
   createHorizonPatchFrames,
   createSphereFrames,
@@ -186,20 +187,20 @@ describe('spherical terrain sampling', () => {
           const next = index + 1;
           const nextDimensions = getHorizonPatchCellDimensions(frames[next], gridSize, 430);
           horizontalRatios.push(distance(frames[index], frames[next])
-            / ((dimensions.x + nextDimensions.x) * 0.5));
+            / ((dimensions.x + nextDimensions.x) * 0.5 * GRID_COLUMN_WIDTH_SCALE));
         }
         if (row + 1 < gridSize) {
           const next = index + gridSize;
           const nextDimensions = getHorizonPatchCellDimensions(frames[next], gridSize, 430);
           verticalRatios.push(distance(frames[index], frames[next])
-            / ((dimensions.z + nextDimensions.z) * 0.5));
+            / ((dimensions.z + nextDimensions.z) * 0.5 * GRID_COLUMN_WIDTH_SCALE));
         }
       }
     }
 
     for (const ratio of [...horizontalRatios, ...verticalRatios]) {
-      expect(ratio).toBeGreaterThan(0.95);
-      expect(ratio).toBeLessThan(1.18);
+      expect(ratio).toBeGreaterThan(0.98);
+      expect(ratio).toBeLessThan(1.08);
     }
   });
 
