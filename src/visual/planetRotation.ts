@@ -6,6 +6,7 @@ const FAST_INTERVAL = 0.28;
 const SLOW_INTERVAL = 1.1;
 const ACCELERATION_TIME = 0.42;
 const DECELERATION_TIME = 0.75;
+const STOP_SPEED = 0.02;
 
 export function samplePlanetTargetAngularSpeed(
   enabled: boolean,
@@ -18,7 +19,8 @@ export function samplePlanetTargetAngularSpeed(
   const level = clampFinite(volume, 0, 1);
   const beat = clampFinite(beatPulse, 0, 1);
   const tempo = 1 - smoothstep(FAST_INTERVAL, SLOW_INTERVAL, interval);
-  const tempoSpeed = SLOW_ACTIVE_SPEED + (FAST_ACTIVE_SPEED - SLOW_ACTIVE_SPEED) * tempo;
+  const tempoPeriod = 30 + (7 - 30) * tempo;
+  const tempoSpeed = FULL_TURN / tempoPeriod;
   const activity = smoothstep(0.02, 0.65, level * 0.85 + beat * 0.15);
   return IDLE_SPEED + (tempoSpeed - IDLE_SPEED) * activity;
 }
@@ -33,7 +35,8 @@ export function dampPlanetAngularSpeed(
   const frameDelta = clampFinite(delta, 0, 1);
   const responseTime = target > current ? ACCELERATION_TIME : DECELERATION_TIME;
   const amount = 1 - Math.exp(-frameDelta / responseTime);
-  return clampFinite(current + (target - current) * amount, 0, FAST_ACTIVE_SPEED);
+  const next = clampFinite(current + (target - current) * amount, 0, FAST_ACTIVE_SPEED);
+  return target === 0 && next <= STOP_SPEED ? 0 : next;
 }
 
 export function advancePlanetRotationAngle(

@@ -11,6 +11,7 @@ import {
   getHorizonCameraRig,
   getNightStageRenderConfig,
   getPlanetSceneGeometry,
+  getPlanetRotationFrameDelta,
   getPlanetRotationConfig,
   getPixelRatioCap,
   getPulseLightRenderConfig,
@@ -212,8 +213,16 @@ describe('planet horizon camera rig', () => {
       settingField: 'cameraRotation',
       stateScalars: 2,
       perFrameAllocations: 0,
-      rippleIndependentTempo: true
+      rippleIndependentTempo: true,
+      tempoResetOnVisualClear: false,
+      maxFrameDelta: 0.25
     });
+  });
+
+  it('preserves real frame time at low frame rates while bounding long resumes', () => {
+    expect(getPlanetRotationFrameDelta(10.1, 10)).toBeCloseTo(0.1);
+    expect(getPlanetRotationFrameDelta(20, 10)).toBe(0.25);
+    expect(getPlanetRotationFrameDelta(9, 10)).toBe(0);
   });
 
   it('returns a finite rig aimed at the upper hemisphere', () => {

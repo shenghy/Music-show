@@ -323,8 +323,21 @@ export function getPlanetRotationConfig() {
     settingField: 'cameraRotation',
     stateScalars: 2,
     perFrameAllocations: 0,
-    rippleIndependentTempo: true
+    rippleIndependentTempo: true,
+    tempoResetOnVisualClear: false,
+    maxFrameDelta: 0.25
   } as const;
+}
+
+export function getPlanetRotationFrameDelta(elapsed: number, previousElapsed: number): number {
+  if (!Number.isFinite(elapsed) || !Number.isFinite(previousElapsed)) {
+    return 1 / 60;
+  }
+  const delta = elapsed - previousElapsed;
+  if (delta === 0) {
+    return 1 / 60;
+  }
+  return Math.min(0.25, Math.max(0, delta));
 }
 
 export function writeSparkLaunch(
@@ -688,6 +701,7 @@ export class ParticleDirector {
   update(features: AudioFeatures, elapsedTime: number, insight: SongInsight): void {
     const frameStart = performance.now();
     const resonanceDelta = sampleResonanceFrameDelta(elapsedTime, this.lastElapsed);
+    const rotationDelta = getPlanetRotationFrameDelta(elapsedTime, this.lastElapsed);
     const delta = Math.min(0.05, Math.max(1 / 240, elapsedTime - this.lastElapsed || 1 / 60));
     this.lastElapsed = elapsedTime;
     const requestedSceneTheme = resolveReactorTheme(this.settings.reactorTheme, insight.theme);
@@ -895,12 +909,12 @@ export class ParticleDirector {
     this.planetRotationSpeed = dampPlanetAngularSpeed(
       this.planetRotationSpeed,
       targetPlanetRotationSpeed,
-      delta
+      rotationDelta
     );
     this.planetRotationAngle = advancePlanetRotationAngle(
       this.planetRotationAngle,
       this.planetRotationSpeed,
-      delta
+      rotationDelta
     );
     this.planetGroup.rotation.y = this.planetRotationAngle;
 
@@ -1508,10 +1522,6 @@ export class ParticleDirector {
   }
 
   private clearBassImpacts(): void {
-    this.tempoState.pulseHigh = false;
-    this.tempoState.lastBeatAt = -1;
-    this.tempoState.beatInterval = 0.62;
-    this.tempoState.beatIndex = 0;
     this.bassImpactCenters.fill(-1);
     this.bassImpactStartTimes.fill(-1);
     this.bassImpactStartColors.fill(0);

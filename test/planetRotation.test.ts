@@ -16,8 +16,8 @@ describe('music-driven planet rotation', () => {
     const medium = samplePlanetTargetAngularSpeed(true, 0.62, 1, 1);
     const fast = samplePlanetTargetAngularSpeed(true, 0.28, 1, 1);
     expect(slow).toBeCloseTo(TAU / 30);
-    expect(medium).toBeGreaterThan(slow);
-    expect(medium).toBeLessThan(fast);
+    expect(TAU / medium).toBeGreaterThanOrEqual(14);
+    expect(TAU / medium).toBeLessThanOrEqual(18);
     expect(fast).toBeCloseTo(TAU / 7);
   });
 
@@ -63,5 +63,14 @@ describe('music-driven planet rotation', () => {
     ];
     expect(values.every(Number.isFinite)).toBe(true);
     expect(values.every((value) => value >= 0)).toBe(true);
+  });
+
+  it('settles at an exact stop after the rotation setting is disabled', () => {
+    let speed = TAU / 7;
+    for (let frame = 0; frame < 60 * 3; frame += 1) {
+      speed = dampPlanetAngularSpeed(speed, 0, 1 / 60);
+    }
+    expect(speed).toBe(0);
+    expect(advancePlanetRotationAngle(1.2, speed, 1 / 60)).toBe(1.2);
   });
 });
