@@ -128,9 +128,9 @@ type InnerTerrainUniforms = {
 };
 
 const GRID_SIZES: Record<GridDensity, number> = {
-  low: 92,
-  medium: 138,
-  high: 184
+  low: 160,
+  medium: 239,
+  high: 319
 };
 
 const MAX_SPARKS = 360;

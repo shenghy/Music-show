@@ -16,6 +16,27 @@ const presetProps = {
 };
 
 describe('sound terrain console', () => {
+  it('shows the exact triple-density column counts', () => {
+    const html = renderToStaticMarkup(
+      <InsightPanel
+        {...presetProps}
+        insight={{
+          title: '', artist: '', lyrics: '', summary: '', theme: 'abstract', confidence: 0, source: 'fallback'
+        }}
+        settings={defaultSettings}
+        onSettingsChange={() => undefined}
+        onResetSettings={() => undefined}
+      />
+    );
+
+    expect(html).toContain('160²');
+    expect(html).toContain('239²');
+    expect(html).toContain('319²');
+    expect(html).not.toContain('68²');
+    expect(html).not.toContain('102²');
+    expect(html).not.toContain('136²');
+  });
+
   it('labels the compatible cameraRotation field as music-driven planet rotation', () => {
     const html = renderToStaticMarkup(
       <InsightPanel

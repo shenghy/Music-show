@@ -167,6 +167,19 @@ describe('spherical terrain sampling', () => {
     expect(denser.z).toBeLessThan(polar.z);
   });
 
+  it('makes triple-density cap columns approximately one over square-root-three as wide', () => {
+    const previousFrames = createHorizonPatchFrames(92, 430);
+    const denseFrames = createHorizonPatchFrames(160, 430);
+    const previousCenter = 46 * 92 + 46;
+    const denseCenter = 80 * 160 + 80;
+    const previous = getHorizonPatchCellDimensions(previousFrames[previousCenter], 92, 430);
+    const dense = getHorizonPatchCellDimensions(denseFrames[denseCenter], 160, 430);
+    const expectedScale = 1 / Math.sqrt(3);
+
+    expect(dense.x / previous.x).toBeCloseTo(expectedScale, 2);
+    expect(dense.z / previous.z).toBeCloseTo(expectedScale, 2);
+  });
+
   it('sizes circular-cap cells from local neighbor spacing without visible seams', () => {
     const gridSize = 24;
     const frames = createHorizonPatchFrames(gridSize, 430);

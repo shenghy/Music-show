@@ -124,9 +124,9 @@ export function InsightPanel({
               value={settings.gridDensity}
               onChange={(event) => onSettingsChange({ gridDensity: event.target.value as AppSettings['gridDensity'] })}
             >
-              <option value="low">节能 · 68²</option>
-              <option value="medium">均衡 · 102²</option>
-              <option value="high">精细 · 136²</option>
+              <option value="low">节能 · 160²</option>
+              <option value="medium">均衡 · 239²</option>
+              <option value="high">精细 · 319²</option>
             </select>
           </label>
         </div>

@@ -205,13 +205,13 @@ describe('planet horizon camera rig', () => {
   });
 
   it('uses a dense column field at every quality level', () => {
-    const expected = { low: 92, medium: 138, high: 184 } as const;
-    const previous = { low: 68, medium: 102, high: 136 } as const;
+    const expected = { low: 160, medium: 239, high: 319 } as const;
+    const previous = { low: 92, medium: 138, high: 184 } as const;
 
     for (const density of ['low', 'medium', 'high'] as const) {
       const size = getGridSizeForDensity(density);
       expect(size).toBe(expected[density]);
-      expect((size * size) / (previous[density] * previous[density])).toBeCloseTo(1.82, 1);
+      expect((size * size) / (previous[density] * previous[density])).toBeCloseTo(3, 1);
     }
   });
 
