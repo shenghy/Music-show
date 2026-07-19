@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  createCurvedDiskGeometry,
   getBassImpactCapacity,
   getBassImpactBeamColorConfig,
   getBassImpactGradientConfig,
@@ -180,6 +181,27 @@ describe('planet horizon camera rig', () => {
     expect(geometry.continuousRotationCoverage).toBe(true);
     expect(geometry.azimuthSpan).toBeLessThan(0.3);
     expect(geometry.polarSpan).toBeLessThan(0.25);
+  });
+
+  it('builds a subdivided disk with finite outward normals including its center', () => {
+    const radius = 429.58;
+    const geometry = createCurvedDiskGeometry(radius, 84, 24, 12);
+    const positions = geometry.getAttribute('position');
+    const normals = geometry.getAttribute('normal');
+
+    for (let index = 0; index < positions.count; index += 1) {
+      expect(Math.hypot(
+        positions.getX(index),
+        positions.getY(index),
+        positions.getZ(index)
+      )).toBeCloseTo(radius, 4);
+      expect(Math.hypot(
+        normals.getX(index),
+        normals.getY(index),
+        normals.getZ(index)
+      )).toBeCloseTo(1, 4);
+    }
+    geometry.dispose();
   });
 
   it('uses a dense column field at every quality level', () => {

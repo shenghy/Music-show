@@ -2188,7 +2188,7 @@ function createInnerTerrainMaterial(theme: GridTheme): THREE.ShaderMaterial {
   });
 }
 
-function createCurvedDiskGeometry(
+export function createCurvedDiskGeometry(
   radius: number,
   projectedRadius: number,
   angularSegments: number,
@@ -2202,13 +2202,16 @@ function createCurvedDiskGeometry(
   );
   geometry.rotateX(-Math.PI / 2);
   const positions = geometry.getAttribute('position') as THREE.BufferAttribute;
+  const normals = geometry.getAttribute('normal') as THREE.BufferAttribute;
   for (let index = 0; index < positions.count; index += 1) {
     const x = positions.getX(index);
     const z = positions.getZ(index);
-    positions.setY(index, Math.sqrt(Math.max(0, radius * radius - x * x - z * z)));
+    const y = Math.sqrt(Math.max(0, radius * radius - x * x - z * z));
+    positions.setY(index, y);
+    normals.setXYZ(index, x / radius, y / radius, z / radius);
   }
   positions.needsUpdate = true;
-  geometry.computeVertexNormals();
+  normals.needsUpdate = true;
   return geometry;
 }
 
