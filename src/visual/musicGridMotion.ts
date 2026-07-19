@@ -94,7 +94,8 @@ export function advanceCompactResonanceEnergy(
     : SAFE_BEAT_INTERVAL;
   const activePulse = smoothstep(0.08, 0.65, pulse) * weight;
   const injection = activePulse * (0.62 / interval) * injectionDelta;
-  const release = frameDelta / (interval * 2.5) * (1 - activePulse * 0.85);
+  const releasePulse = injectionDelta > 0 ? activePulse : 0;
+  const release = frameDelta / (interval * 2.5) * (1 - releasePulse * 0.85);
   return clampFinite(current + injection - release, 0, 1);
 }
 
