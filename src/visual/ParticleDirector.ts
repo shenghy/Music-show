@@ -34,6 +34,11 @@ import {
   type TempoDecision
 } from './tempoTracker';
 import {
+  advancePlanetRotationAngle,
+  dampPlanetAngularSpeed,
+  samplePlanetTargetAngularSpeed
+} from './planetRotation';
+import {
   STAGE_LIGHT_COUNT,
   STAGE_LIGHT_STRIDE,
   MOONLIGHT_COLORS,
@@ -295,20 +300,31 @@ export function getGridSizeForDensity(density: GridDensity): number {
 }
 
 export function getHorizonCameraRig(
-  rotation: boolean,
+  _rotation: boolean,
   features: AudioFeatures,
-  elapsed: number
+  _elapsed: number
 ): HorizonCameraRig {
-  const safeElapsed = Number.isFinite(elapsed) ? elapsed : 0;
   const beat = clampFinite(features.beatPulse, 0, 1);
   const bass = clampFinite(features.bassEnergy, 0, 1);
   const volume = clampFinite(features.volume, 0, 1);
   return {
-    azimuth: rotation ? Math.sin(safeElapsed * 0.08) * 0.12 : 0,
+    azimuth: 0,
     radius: 76 - beat * 4.8,
     height: 27 + bass * 3.4,
     lookAtY: 1 + volume * 1.4
   };
+}
+
+export function getPlanetRotationConfig() {
+  return {
+    node: 'planetGroup',
+    axis: 'y',
+    tempoSource: 'tempoState.beatInterval',
+    settingField: 'cameraRotation',
+    stateScalars: 2,
+    perFrameAllocations: 0,
+    rippleIndependentTempo: true
+  } as const;
 }
 
 export function writeSparkLaunch(
@@ -466,6 +482,8 @@ export class ParticleDirector {
     trigger: false,
     beatInterval: this.tempoState.beatInterval
   };
+  private planetRotationAngle = 0;
+  private planetRotationSpeed = 0;
   private readonly bassImpactEnvelope: BassImpactEnvelope = {
     alive: false,
     beamProgress: 0,
@@ -868,7 +886,25 @@ export class ParticleDirector {
     this.nightSky.material.uniforms.time.value = elapsedTime;
     this.nightSky.material.uniforms.treble.value = clampFinite(features.trebleEnergy, 0, 1);
 
-    const rig = getHorizonCameraRig(this.settings.cameraRotation, features, elapsedTime);
+    const targetPlanetRotationSpeed = samplePlanetTargetAngularSpeed(
+      this.settings.cameraRotation,
+      this.tempoState.beatInterval,
+      features.volume,
+      features.beatPulse
+    );
+    this.planetRotationSpeed = dampPlanetAngularSpeed(
+      this.planetRotationSpeed,
+      targetPlanetRotationSpeed,
+      delta
+    );
+    this.planetRotationAngle = advancePlanetRotationAngle(
+      this.planetRotationAngle,
+      this.planetRotationSpeed,
+      delta
+    );
+    this.planetGroup.rotation.y = this.planetRotationAngle;
+
+    const rig = getHorizonCameraRig(false, features, elapsedTime);
     this.camera.position.set(
       Math.sin(rig.azimuth) * rig.radius,
       rig.height,
@@ -1267,10 +1303,10 @@ export class ParticleDirector {
       features.beatPulse,
       features.bassEnergy,
       elapsed,
-      this.settings.ripplesEnabled,
+      true,
       this.tempoDecision
     );
-    if (decision.trigger) {
+    if (this.settings.ripplesEnabled && decision.trigger) {
       const center = selectBassImpactIndex(
         this.bassImpactWeights,
         this.gridSize,

@@ -134,7 +134,7 @@ export function InsightPanel({
         <Toggle
           checked={settings.cameraRotation}
           icon={<Orbit size={15} />}
-          label="镜头缓慢旋转"
+          label="球体随音乐旋转"
           onChange={(cameraRotation) => onSettingsChange({ cameraRotation })}
         />
         <Toggle

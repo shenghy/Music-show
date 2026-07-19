@@ -16,6 +16,23 @@ const presetProps = {
 };
 
 describe('sound terrain console', () => {
+  it('labels the compatible cameraRotation field as music-driven planet rotation', () => {
+    const html = renderToStaticMarkup(
+      <InsightPanel
+        {...presetProps}
+        insight={{
+          title: '', artist: '', lyrics: '', summary: '', theme: 'abstract', confidence: 0, source: 'fallback'
+        }}
+        settings={{ ...defaultSettings, cameraRotation: true }}
+        onSettingsChange={() => undefined}
+        onResetSettings={() => undefined}
+      />
+    );
+
+    expect(html).toContain('球体随音乐旋转');
+    expect(html).not.toContain('镜头缓慢旋转');
+  });
+
   it('renders selectable black and tech-green grid themes', () => {
     const html = renderToStaticMarkup(
       <InsightPanel

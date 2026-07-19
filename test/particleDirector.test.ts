@@ -11,6 +11,7 @@ import {
   getHorizonCameraRig,
   getNightStageRenderConfig,
   getPlanetSceneGeometry,
+  getPlanetRotationConfig,
   getPixelRatioCap,
   getPulseLightRenderConfig,
   getTrebleHaloCapacity,
@@ -201,9 +202,18 @@ describe('planet horizon camera rig', () => {
       .toBeGreaterThan(quietRig.height);
   });
 
-  it('only changes azimuth when rotation is enabled', () => {
+  it('keeps camera azimuth fixed while planet rotation is enabled', () => {
     expect(getHorizonCameraRig(false, activeFeatures, 40).azimuth).toBe(0);
-    expect(getHorizonCameraRig(true, activeFeatures, 40).azimuth).not.toBe(0);
+    expect(getHorizonCameraRig(true, activeFeatures, 40).azimuth).toBe(0);
+    expect(getPlanetRotationConfig()).toEqual({
+      node: 'planetGroup',
+      axis: 'y',
+      tempoSource: 'tempoState.beatInterval',
+      settingField: 'cameraRotation',
+      stateScalars: 2,
+      perFrameAllocations: 0,
+      rippleIndependentTempo: true
+    });
   });
 
   it('returns a finite rig aimed at the upper hemisphere', () => {
