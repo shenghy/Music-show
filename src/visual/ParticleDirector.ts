@@ -156,7 +156,13 @@ export type HorizonCameraRig = {
 };
 
 export function getPlanetSceneGeometry() {
-  return { ...HORIZON_GEOMETRY, centerY: PLANET_CENTER_Y };
+  return {
+    ...HORIZON_GEOMETRY,
+    centerY: PLANET_CENTER_Y,
+    terrainShape: 'circular-cap',
+    backingShape: 'subdivided-disk',
+    continuousRotationCoverage: true
+  } as const;
 }
 
 export function getTrebleHaloCapacity(): number {
@@ -614,11 +620,10 @@ export class ParticleDirector {
     }
 
     this.planetCore = new THREE.Mesh(
-      createCurvedPatchGeometry(
+      createCurvedDiskGeometry(
         PLANET_RADIUS - 0.42,
-        HORIZON_GEOMETRY.surfaceWidth,
-        HORIZON_GEOMETRY.surfaceDepth,
-        64,
+        HORIZON_GEOMETRY.projectedRadius,
+        96,
         48
       ),
       new THREE.MeshStandardMaterial({
@@ -630,11 +635,10 @@ export class ParticleDirector {
       })
     );
     this.atmosphere = new THREE.Mesh(
-      createCurvedPatchGeometry(
+      createCurvedDiskGeometry(
         PLANET_RADIUS + 1.25,
-        HORIZON_GEOMETRY.surfaceWidth,
-        HORIZON_GEOMETRY.surfaceDepth,
-        64,
+        HORIZON_GEOMETRY.projectedRadius,
+        96,
         48
       ),
       createAtmosphereMaterial()
@@ -2184,14 +2188,18 @@ function createInnerTerrainMaterial(theme: GridTheme): THREE.ShaderMaterial {
   });
 }
 
-function createCurvedPatchGeometry(
+function createCurvedDiskGeometry(
   radius: number,
-  width: number,
-  depth: number,
-  widthSegments: number,
-  depthSegments: number
+  projectedRadius: number,
+  angularSegments: number,
+  radialSegments: number
 ): THREE.BufferGeometry {
-  const geometry = new THREE.PlaneGeometry(width, depth, widthSegments, depthSegments);
+  const geometry = new THREE.RingGeometry(
+    0,
+    projectedRadius,
+    angularSegments,
+    radialSegments
+  );
   geometry.rotateX(-Math.PI / 2);
   const positions = geometry.getAttribute('position') as THREE.BufferAttribute;
   for (let index = 0; index < positions.count; index += 1) {

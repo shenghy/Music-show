@@ -174,6 +174,10 @@ describe('planet horizon camera rig', () => {
 
     expect(geometry.radius).toBe(430);
     expect(geometry.centerY).toBeCloseTo(-428, 8);
+    expect(geometry.projectedRadius).toBe(84);
+    expect(geometry.terrainShape).toBe('circular-cap');
+    expect(geometry.backingShape).toBe('subdivided-disk');
+    expect(geometry.continuousRotationCoverage).toBe(true);
     expect(geometry.azimuthSpan).toBeLessThan(0.3);
     expect(geometry.polarSpan).toBeLessThan(0.25);
   });
