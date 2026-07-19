@@ -15,7 +15,7 @@
 
 ## 数据与实现
 
-高亮使用现有 `rememberedGpuHeight`，并继续以 `STAGE_HOTSPOT.highlightReferenceHeight = 10` 归一化。高度渐变保持现有 `smoothstep(threshold, threshold + 0.08, normalizedHeight)`。
+高亮使用现有 `rememberedGpuHeight`，并继续以 `STAGE_HOTSPOT.highlightReferenceHeight = 10` 归一化。高度渐变使用 `smoothstep(threshold, 1.0, normalizedHeight)`：默认设置下从 7 单位开始变色，直到 10 单位持续增强并达到完整高亮，避免旧曲线在约 7.8 单位时过早饱和。
 
 最终普通高亮混合值改为：
 
