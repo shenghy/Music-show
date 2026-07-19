@@ -7,7 +7,6 @@ import {
   sampleLocalGridPulse,
   sampleResonanceDomeMultiplier,
   sampleResonanceIrregularMultiplier,
-  sampleResonanceAmplitude,
   sampleResonanceSparseWeight,
   scaleImpactLift,
   writeLocalPulseNeighborhood
@@ -100,13 +99,6 @@ describe('post-impact resonance focus', () => {
     expect(measureInsideCoreShare(1_000, 10_000)).toBeLessThan(0.82);
   });
 
-  it('makes only inside pulses 1.8 to 2 times stronger', () => {
-    expect(sampleResonanceAmplitude(true, 1, 0)).toBeCloseTo(1.8);
-    expect(sampleResonanceAmplitude(true, 1, 1)).toBeCloseTo(2);
-    expect(sampleResonanceAmplitude(false, 1, 1)).toBe(1);
-    expect(sampleResonanceAmplitude(true, 0, 1)).toBe(1);
-  });
-
   it('lets the renderer override sparse activation and amplitude without changing defaults', () => {
     const seed = createGridMotionSeed(11);
     const baseline = sampleLocalGridPulse(seed, 0.72, 0.9, 2);
@@ -126,7 +118,7 @@ describe('post-impact resonance focus', () => {
     const values = [
       sampleImpactResonanceEnvelope(Number.NaN, 0),
       sampleResonanceSparseWeight(Number.NaN, true, Infinity, Number.NaN),
-      sampleResonanceAmplitude(true, Infinity, Number.NaN),
+      sampleResonanceIrregularMultiplier(2, Infinity, Number.NaN, Infinity, Infinity, Number.NaN),
       scaleImpactLift(Number.NaN, Infinity)
     ];
     expect(values.every(Number.isFinite)).toBe(true);

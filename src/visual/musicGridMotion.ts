@@ -69,17 +69,6 @@ export function sampleResonanceSparseWeight(
   return baseline + (focused - baseline) * focus;
 }
 
-export function sampleResonanceAmplitude(
-  inside: boolean,
-  envelope: number,
-  musicEnergy: number
-): number {
-  if (!inside) return 1;
-  const focus = clampFinite(envelope, 0, 1);
-  const energy = clampFinite(musicEnergy, 0, 1);
-  return 1 + focus * (0.8 + energy * 0.2);
-}
-
 export function sampleResonanceDomeMultiplier(normalizedDistance: number): number {
   const distance = Number.isFinite(normalizedDistance)
     ? Math.max(0, normalizedDistance)
@@ -146,7 +135,7 @@ export function sampleLocalGridPulse(
   const sparseWeight = Number.isFinite(sparseWeightOverride)
     ? clampFinite(sparseWeightOverride, 0, 1)
     : sampleSparseWeight(weight);
-  const gain = clampFinite(amplitude, 0, 2);
+  const gain = clampFinite(amplitude, 0, 2.15);
   return clampFinite(energy * sparseWeight * pulse * rotatingGroup * gain, 0, 1);
 }
 
