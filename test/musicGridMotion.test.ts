@@ -84,7 +84,8 @@ describe('post-impact resonance focus', () => {
     }
     expect(sampleResonanceFrameDelta(10 + 1 / 360, 10)).toBeCloseTo(1 / 360);
     expect(sampleResonanceFrameDelta(10 + 1 / 15, 10)).toBeCloseTo(1 / 15);
-    expect(sampleResonanceFrameDelta(20, 10)).toBe(0.25);
+    expect(sampleResonanceFrameDelta(20, 10)).toBe(10);
+    expect(advanceCompactResonanceEnergy(1, 1, 1, 10, beatInterval)).toBe(0);
   });
 
   it('turns accumulated energy into irregular but bounded three-times height gain', () => {
