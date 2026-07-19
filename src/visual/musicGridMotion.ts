@@ -78,6 +78,55 @@ export function sampleResonanceDomeMultiplier(normalizedDistance: number): numbe
   return 1.25 + centerWeight * 0.75;
 }
 
+export function sampleCompactResonanceWeight(normalizedDistance: number): number {
+  const distance = Number.isFinite(normalizedDistance)
+    ? Math.max(0, normalizedDistance)
+    : Number.POSITIVE_INFINITY;
+  if (distance >= 0.5) return 0;
+  return 1 - smoothstep(0, 0.5, distance);
+}
+
+export function advanceCompactResonanceEnergy(
+  currentEnergy: number,
+  coreWeight: number,
+  pulseStrength: number,
+  delta: number,
+  beatInterval: number
+): number {
+  const current = clampFinite(currentEnergy, 0, 1);
+  const weight = clampFinite(coreWeight, 0, 1);
+  const pulse = clampFinite(pulseStrength, 0, 1);
+  const frameDelta = clampFinite(delta, 0, 0.05);
+  const interval = Number.isFinite(beatInterval) && beatInterval > 0
+    ? Math.max(0.2, beatInterval)
+    : SAFE_BEAT_INTERVAL;
+  const activePulse = smoothstep(0.08, 0.65, pulse) * weight;
+  const injection = activePulse * (0.62 / interval) * frameDelta;
+  const release = frameDelta / (interval * 2.5) * (1 - activePulse * 0.85);
+  return clampFinite(current + injection - release, 0, 1);
+}
+
+export function sampleAccumulatedResonanceMultiplier(
+  accumulatedEnergy: number,
+  seedWeight: number,
+  phase: number,
+  elapsed: number,
+  musicEnergy: number
+): number {
+  const energy = clampFinite(accumulatedEnergy, 0, 1);
+  if (energy <= 0) return 1;
+  const seed = clampFinite(seedWeight, 0, 1);
+  const safePhase = clampFinite(phase, 0, 1);
+  const time = Number.isFinite(elapsed) ? Math.max(0, elapsed) : 0;
+  const music = clampFinite(musicEnergy, 0, 1);
+  const dynamicWave = 0.5 + 0.5 * Math.sin(
+    time * (2.8 + music * 3.2) + safePhase * Math.PI * 2
+  );
+  const cellMaximum = 2.7 + seed * 0.3;
+  const irregular = 0.82 + dynamicWave * 0.18;
+  return clampFinite(1 + energy * (cellMaximum - 1) * irregular, 1, 3);
+}
+
 export function sampleResonanceIrregularMultiplier(
   baseMultiplier: number,
   seedWeight: number,

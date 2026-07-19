@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  advanceCompactResonanceEnergy,
   createGridMotionSeed,
   isInsideImpactResonance,
   sampleBassDrumhead,
+  sampleCompactResonanceWeight,
+  sampleAccumulatedResonanceMultiplier,
   sampleImpactResonanceEnvelope,
   sampleLocalGridPulse,
   sampleResonanceDomeMultiplier,
@@ -37,6 +40,67 @@ describe('bass drumhead motion', () => {
 });
 
 describe('post-impact resonance focus', () => {
+  it('limits enhanced music motion to the inner half of the impact ellipse', () => {
+    expect(sampleCompactResonanceWeight(0)).toBe(1);
+    expect(sampleCompactResonanceWeight(0.25)).toBeGreaterThan(0);
+    expect(sampleCompactResonanceWeight(0.25)).toBeLessThan(1);
+    expect(sampleCompactResonanceWeight(0.5)).toBe(0);
+    expect(sampleCompactResonanceWeight(0.75)).toBe(0);
+    expect(sampleCompactResonanceWeight(1)).toBe(0);
+
+    const samples = Array.from({ length: 11 }, (_, index) =>
+      sampleCompactResonanceWeight(index / 20)
+    );
+    expect(samples.every((value, index) => index === 0 || value <= samples[index - 1])).toBe(true);
+  });
+
+  it('accumulates unfinished core energy and releases it within two and a half beats', () => {
+    const beatInterval = 0.5;
+    let energy = 0;
+    for (let frame = 0; frame < 30; frame += 1) {
+      energy = advanceCompactResonanceEnergy(energy, 1, 0.9, 1 / 60, beatInterval);
+    }
+    expect(energy).toBeGreaterThan(0.5);
+    const accumulated = energy;
+    energy = advanceCompactResonanceEnergy(energy, 1, 0.9, 1 / 60, beatInterval);
+    expect(energy).toBeGreaterThan(accumulated);
+    expect(energy).toBeLessThanOrEqual(1);
+
+    for (let frame = 0; frame < 75; frame += 1) {
+      energy = advanceCompactResonanceEnergy(energy, 1, 0, 1 / 60, beatInterval);
+    }
+    expect(energy).toBeCloseTo(0, 5);
+    expect(advanceCompactResonanceEnergy(0.8, 0, 1, 0.25, beatInterval)).toBeLessThan(0.8);
+  });
+
+  it('turns accumulated energy into irregular but bounded three-times height gain', () => {
+    expect(sampleAccumulatedResonanceMultiplier(0, 0.5, 0.3, 2, 1)).toBe(1);
+    const low = sampleAccumulatedResonanceMultiplier(0.25, 0.5, 0.3, 2, 1);
+    const high = sampleAccumulatedResonanceMultiplier(0.75, 0.5, 0.3, 2, 1);
+    expect(high).toBeGreaterThan(low);
+
+    const varied = [0.1, 0.5, 0.9].map((seed) =>
+      sampleAccumulatedResonanceMultiplier(1, seed, seed, 2, 0.8)
+    );
+    expect(new Set(varied).size).toBe(3);
+    expect(varied.every((value) => value > 1 && value <= 3)).toBe(true);
+    expect(sampleAccumulatedResonanceMultiplier(1, 1, 0.25, 0, 1)).toBeLessThanOrEqual(3);
+  });
+
+  it('sanitizes compact resonance accumulation inputs', () => {
+    const values = [
+      sampleCompactResonanceWeight(Number.NaN),
+      advanceCompactResonanceEnergy(Infinity, Number.NaN, Infinity, -Infinity, Number.NaN),
+      sampleAccumulatedResonanceMultiplier(Infinity, Infinity, Number.NaN, -Infinity, Infinity)
+    ];
+    expect(values.every(Number.isFinite)).toBe(true);
+    expect(values[0]).toBe(0);
+    expect(values[1]).toBeGreaterThanOrEqual(0);
+    expect(values[1]).toBeLessThanOrEqual(1);
+    expect(values[2]).toBeGreaterThanOrEqual(1);
+    expect(values[2]).toBeLessThanOrEqual(3);
+  });
+
   it('forms a smooth monotonic dome from center to ellipse edge', () => {
     expect(sampleResonanceDomeMultiplier(0)).toBeCloseTo(2);
     expect(sampleResonanceDomeMultiplier(0.5)).toBeGreaterThan(1.5);
