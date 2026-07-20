@@ -5,9 +5,287 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="在浏览器中载入本地音乐，让实时 FFT 驱动原创 3D 声音地形。" />
     <title>Music Show · 声音地形</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        background: #020716;
+      }
+
+      html,
+      body {
+        min-width: 320px;
+        min-height: 100%;
+        margin: 0;
+        background: #020716;
+      }
+
+      #startup-loader {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: grid;
+        place-items: center;
+        overflow: hidden;
+        color: #e7f6ff;
+        font-family:
+          Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+          sans-serif;
+        background:
+          radial-gradient(circle at 50% 62%, rgba(37, 68, 167, 0.26), transparent 36%),
+          radial-gradient(circle at 20% 14%, rgba(97, 62, 190, 0.12), transparent 30%),
+          linear-gradient(180deg, #030a20 0%, #020615 56%, #01040d 100%);
+        opacity: 1;
+        visibility: visible;
+        transition: opacity 450ms ease, visibility 450ms ease;
+      }
+
+      #startup-loader::before,
+      #startup-loader::after,
+      .startup-stars {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        content: "";
+      }
+
+      #startup-loader::before {
+        opacity: 0.52;
+        background-image:
+          radial-gradient(circle, rgba(180, 225, 255, 0.82) 0 1px, transparent 1.2px),
+          radial-gradient(circle, rgba(128, 150, 255, 0.6) 0 1px, transparent 1.2px);
+        background-position: 11px 17px, 63px 41px;
+        background-size: 83px 79px, 131px 127px;
+      }
+
+      #startup-loader::after {
+        background: linear-gradient(
+          105deg,
+          transparent 22%,
+          rgba(54, 137, 255, 0.045) 45%,
+          rgba(178, 69, 255, 0.055) 55%,
+          transparent 78%
+        );
+        transform: translateX(-35%);
+        animation: startup-sky-drift 8s ease-in-out infinite alternate;
+      }
+
+      .startup-stars {
+        opacity: 0.32;
+        background-image: radial-gradient(circle, rgba(145, 238, 255, 0.9) 0 1px, transparent 1.4px);
+        background-position: 37px 29px;
+        background-size: 193px 181px;
+        animation: startup-stars-breathe 3.8s ease-in-out infinite alternate;
+      }
+
+      .startup-loader-content {
+        position: relative;
+        z-index: 1;
+        display: flex;
+        width: min(430px, calc(100vw - 48px));
+        flex-direction: column;
+        align-items: center;
+      }
+
+      .startup-core {
+        position: relative;
+        width: 164px;
+        height: 164px;
+        margin-bottom: 48px;
+        border-radius: 50%;
+        background:
+          radial-gradient(circle at 42% 38%, rgba(213, 244, 255, 0.9) 0 4%, transparent 15%),
+          radial-gradient(circle at 50% 50%, #69dfff 0 8%, #5654e8 26%, #6827aa 49%, transparent 70%);
+        box-shadow:
+          0 0 24px rgba(58, 202, 255, 0.5),
+          0 0 66px rgba(108, 57, 224, 0.35),
+          0 0 120px rgba(29, 82, 211, 0.18);
+        animation: startup-core-pulse 2.1s ease-in-out infinite;
+      }
+
+      .startup-core::before,
+      .startup-core::after {
+        position: absolute;
+        border-radius: 50%;
+        content: "";
+      }
+
+      .startup-core::before {
+        inset: 18px;
+        border: 1px solid rgba(151, 229, 255, 0.45);
+        box-shadow: inset 0 0 26px rgba(105, 200, 255, 0.34);
+      }
+
+      .startup-core::after {
+        inset: 42px;
+        border: 1px solid rgba(229, 178, 255, 0.48);
+        background: radial-gradient(circle, rgba(151, 236, 255, 0.55), rgba(79, 63, 222, 0.16) 48%, transparent 72%);
+      }
+
+      .startup-core-orbit {
+        position: absolute;
+        inset: -14px;
+        border: 1px solid rgba(91, 206, 255, 0.24);
+        border-right-color: rgba(216, 108, 255, 0.72);
+        border-radius: 50%;
+        animation: startup-core-spin 5.6s linear infinite;
+      }
+
+      .startup-core-orbit--two {
+        inset: -28px 8px;
+        border-color: rgba(118, 91, 255, 0.18);
+        border-left-color: rgba(73, 222, 255, 0.62);
+        transform: rotate(62deg);
+        animation-duration: 7.8s;
+        animation-direction: reverse;
+      }
+
+      .startup-core-orbit--three {
+        inset: 8px -28px;
+        border-color: rgba(188, 89, 255, 0.17);
+        border-top-color: rgba(176, 220, 255, 0.48);
+        transform: rotate(-48deg);
+        animation-duration: 9.2s;
+      }
+
+      .startup-progress {
+        position: relative;
+        width: 100%;
+        height: 7px;
+        overflow: hidden;
+        border: 1px solid rgba(151, 203, 255, 0.18);
+        border-radius: 999px;
+        background: rgba(7, 18, 50, 0.82);
+        box-shadow: inset 0 0 12px rgba(0, 0, 0, 0.52), 0 0 28px rgba(71, 78, 232, 0.12);
+      }
+
+      #startup-progress-fill {
+        position: absolute;
+        inset: 0 auto 0 0;
+        width: 8%;
+        border-radius: inherit;
+        background: linear-gradient(90deg, #35ddff 0%, #426cff 38%, #9b4dff 72%, #e14ec8 100%);
+        box-shadow: 0 0 14px rgba(76, 168, 255, 0.58), 0 0 24px rgba(154, 73, 255, 0.26);
+        transition: width 90ms linear;
+      }
+
+      #startup-progress-fill::after {
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(105deg, transparent 30%, rgba(221, 249, 255, 0.7) 50%, transparent 70%);
+        transform: translateX(-110%);
+        animation: startup-progress-shine 1.8s ease-in-out infinite;
+        content: "";
+      }
+
+      .startup-readout {
+        display: flex;
+        width: 100%;
+        align-items: baseline;
+        justify-content: space-between;
+        margin-top: 14px;
+        color: rgba(188, 211, 242, 0.74);
+        font-size: 12px;
+        letter-spacing: 0.12em;
+      }
+
+      #startup-percent {
+        color: #a9ebff;
+        font-size: 14px;
+        font-variant-numeric: tabular-nums;
+        letter-spacing: 0.08em;
+        text-shadow: 0 0 13px rgba(57, 206, 255, 0.4);
+      }
+
+      #startup-status {
+        text-transform: uppercase;
+      }
+
+      #startup-loader[data-state="leaving"] {
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+      }
+
+      #startup-loader[data-state="failed"] .startup-core,
+      #startup-loader[data-state="failed"] .startup-core-orbit,
+      #startup-loader[data-state="failed"] #startup-progress-fill {
+        animation-play-state: paused;
+      }
+
+      #startup-loader[data-state="failed"] #startup-status {
+        color: #d9b5ff;
+      }
+
+      @keyframes startup-core-pulse {
+        0%, 100% { transform: scale(0.96); filter: saturate(0.92); }
+        50% { transform: scale(1.035); filter: saturate(1.12); }
+      }
+
+      @keyframes startup-core-spin {
+        to { transform: rotate(360deg); }
+      }
+
+      @keyframes startup-progress-shine {
+        0%, 18% { transform: translateX(-110%); }
+        70%, 100% { transform: translateX(110%); }
+      }
+
+      @keyframes startup-sky-drift {
+        to { transform: translateX(35%); }
+      }
+
+      @keyframes startup-stars-breathe {
+        to { opacity: 0.58; }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        #startup-loader,
+        #startup-loader::after,
+        .startup-stars,
+        .startup-core,
+        .startup-core-orbit,
+        #startup-progress-fill,
+        #startup-progress-fill::after {
+          animation: none !important;
+          transition-duration: 80ms !important;
+        }
+      }
+    </style>
   </head>
   <body>
+    <div
+      id="startup-loader"
+      data-state="active"
+      aria-label="正在加载声音地形"
+      aria-busy="true"
+    >
+      <div class="startup-stars" aria-hidden="true"></div>
+      <div class="startup-loader-content">
+        <div class="startup-core" aria-hidden="true">
+          <i class="startup-core-orbit"></i>
+          <i class="startup-core-orbit startup-core-orbit--two"></i>
+          <i class="startup-core-orbit startup-core-orbit--three"></i>
+        </div>
+        <div
+          id="startup-progress"
+          class="startup-progress"
+          role="progressbar"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          aria-valuenow="8"
+        >
+          <span id="startup-progress-fill"></span>
+        </div>
+        <div class="startup-readout">
+          <strong id="startup-percent">8%</strong>
+          <span id="startup-status" role="status" aria-live="polite">唤醒声音引擎</span>
+        </div>
+      </div>
+    </div>
     <div id="root"></div>
+    <script>
+      window.__MUSIC_SHOW_LOADER_STARTED_AT__ = performance.now();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
