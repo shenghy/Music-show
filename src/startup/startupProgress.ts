@@ -59,8 +59,8 @@ export function createStartupProgressController(
     fadeDurationMs = 450
   } = options;
 
-  let currentProgress = INITIAL_PROGRESS;
-  let targetProgress = INITIAL_PROGRESS;
+  let currentProgress: number = INITIAL_PROGRESS;
+  let targetProgress: number = INITIAL_PROGRESS;
   let progressTimer: StartupTimer | null = null;
   let completionTimer: StartupTimer | null = null;
   let removalTimer: StartupTimer | null = null;
