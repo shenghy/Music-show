@@ -1,0 +1,33 @@
+name: 功能建议
+description: 提议新的功能或体验改进
+title: "[Feature] "
+labels:
+  - enhancement
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 要解决的问题
+      description: 说明当前场景和痛点。
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 建议方案
+      description: 描述用户如何使用这项功能。
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 考虑过的替代方案
+    validations:
+      required: true
+  - type: textarea
+    id: impact
+    attributes:
+      label: 隐私与性能影响
+      description: 是否涉及本地文件、网络请求、存储、WebGL 或低性能设备？
+    validations:
+      required: true
