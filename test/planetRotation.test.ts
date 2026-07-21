@@ -10,7 +10,7 @@ const TAU = Math.PI * 2;
 describe('music-driven planet rotation', () => {
   it('maps silence, slow tempo, and fast tempo to the selected C speed range', () => {
     expect(samplePlanetTargetAngularSpeed(false, 0.28, 1, 1)).toBe(0);
-    expect(samplePlanetTargetAngularSpeed(true, 0.62, 0, 0)).toBeCloseTo(TAU / 90);
+    expect(samplePlanetTargetAngularSpeed(true, 0.62, 0, 0)).toBeCloseTo(TAU / 60, 12);
 
     const slow = samplePlanetTargetAngularSpeed(true, 1.1, 1, 1);
     const medium = samplePlanetTargetAngularSpeed(true, 0.62, 1, 1);

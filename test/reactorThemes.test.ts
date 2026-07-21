@@ -14,12 +14,16 @@ describe('reactor theme configuration', () => {
     expect(REACTOR_THEMES.violet.bloom).toBeGreaterThan(0);
   });
 
-  it('adds authored black and tech-green grid palettes', () => {
-    expect(Object.keys(GRID_THEMES)).toEqual(['violet', 'abyss', 'magma', 'black', 'techGreen']);
+  it('adds authored black, tech-green, and rice-paper grid palettes', () => {
+    expect(Object.keys(GRID_THEMES)).toEqual([
+      'violet', 'abyss', 'magma', 'black', 'techGreen', 'ricePaper'
+    ]);
     expect(GRID_THEMES.black.gradient).toEqual([0x020304, 0x11161d, 0x36404b, 0xaab6c4]);
     expect(GRID_THEMES.techGreen.gradient).toEqual([0x011008, 0x064e32, 0x18c96e, 0xa7ffd0]);
+    expect(GRID_THEMES.ricePaper.gradient).toEqual([0x17191a, 0x68635b, 0xd8d0bc, 0xf2ebdd]);
     expect(GRID_THEMES.black.core).toBe(0x8b96a5);
     expect(GRID_THEMES.techGreen.core).toBe(0x39ff88);
+    expect(GRID_THEMES.ricePaper.core).toBe(0xe7ddc5);
   });
 
   it('keeps every theme inside one deep-blue sky and fog environment', () => {
@@ -84,18 +88,18 @@ describe('reactor theme configuration', () => {
     expect(mixThemeGradient('abyss', Number.NaN)).toBe(REACTOR_THEMES.abyss.gradient[0]);
   });
 
-  it('maps semantic scenes when automatic color direction is selected', () => {
-    expect(resolveReactorTheme('auto', 'sea')).toBe('abyss');
-    expect(resolveReactorTheme('auto', 'city')).toBe('violet');
-    expect(resolveReactorTheme('auto', 'landscape')).toBe('magma');
-    expect(resolveReactorTheme('magma', 'sea')).toBe('magma');
+  it('resolves authored scene themes directly from manual selection', () => {
+    expect(resolveReactorTheme('violet')).toBe('violet');
+    expect(resolveReactorTheme('abyss')).toBe('abyss');
+    expect(resolveReactorTheme('magma')).toBe('magma');
   });
 
   it('keeps grid-only choices out of scene-theme resolution', () => {
-    expect(resolveReactorTheme('black', 'sea')).toBe('abyss');
-    expect(resolveReactorTheme('techGreen', 'landscape')).toBe('magma');
-    expect(resolveGridTheme('black', 'sea')).toBe('black');
-    expect(resolveGridTheme('techGreen', 'landscape')).toBe('techGreen');
-    expect(resolveGridTheme('auto', 'city')).toBe('violet');
+    expect(resolveReactorTheme('black')).toBe('violet');
+    expect(resolveReactorTheme('techGreen')).toBe('violet');
+    expect(resolveReactorTheme('ricePaper')).toBe('violet');
+    expect(resolveGridTheme('black')).toBe('black');
+    expect(resolveGridTheme('techGreen')).toBe('techGreen');
+    expect(resolveGridTheme('ricePaper')).toBe('ricePaper');
   });
 });

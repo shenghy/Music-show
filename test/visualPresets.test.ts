@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { defaultSettings } from '../src/settings/defaultSettings';
+import { BUILT_IN_VISUAL_PRESETS } from '../src/settings/builtInVisualPresets';
 import {
   BROWSER_VISUAL_PRESETS_KEY,
   MAX_VISUAL_PRESETS,
   VisualPresetError,
   addVisualPreset,
+  createVisualPresetOptions,
   deleteVisualPreset,
   emptyVisualPresetDocument,
   extractVisualPresetSettings,
@@ -13,6 +15,7 @@ import {
   normalizeVisualPresetSettings,
   overwriteVisualPreset,
   renameVisualPreset,
+  resolveVisualPresetSelectionId,
   saveVisualPresetDocument,
   selectVisualPreset,
   visualPresetMatchesSettings
@@ -31,16 +34,19 @@ function memoryStorage(initial: Record<string, string> = {}): Storage {
 }
 
 describe('visual preset settings', () => {
-  it('extracts every visual field and excludes online search', () => {
-    const preset = extractVisualPresetSettings({ ...defaultSettings, onlineSearch: false });
+  it('extracts every active visual field and excludes legacy semantic settings', () => {
+    const preset = extractVisualPresetSettings(defaultSettings);
 
     expect(preset).not.toHaveProperty('onlineSearch');
+    expect(preset).not.toHaveProperty('defaultTheme');
     expect(preset).toMatchObject({
       sensitivity: defaultSettings.sensitivity,
       pulseColorStart: defaultSettings.pulseColorStart,
-      pulseColorEnd: defaultSettings.pulseColorEnd
+      pulseColorEnd: defaultSettings.pulseColorEnd,
+      trebleHighlightColor: defaultSettings.trebleHighlightColor,
+      trebleHighlightThreshold: defaultSettings.trebleHighlightThreshold
     });
-    expect(Object.keys(preset)).toHaveLength(16);
+    expect(Object.keys(preset)).toHaveLength(17);
   });
 
   it('normalizes invalid and missing preset fields with visual defaults', () => {
@@ -57,7 +63,11 @@ describe('visual preset settings', () => {
   it('compares only normalized visual settings', () => {
     const preset = extractVisualPresetSettings(defaultSettings);
 
-    expect(visualPresetMatchesSettings(preset, { ...defaultSettings, onlineSearch: false })).toBe(true);
+    expect(visualPresetMatchesSettings(preset, {
+      ...defaultSettings,
+      onlineSearch: false,
+      defaultTheme: 'sea'
+    } as never)).toBe(true);
     expect(visualPresetMatchesSettings(preset, { ...defaultSettings, terrainHeight: 1.4 })).toBe(false);
   });
 });
@@ -159,5 +169,97 @@ describe('visual preset document', () => {
     const failingStorage = memoryStorage();
     failingStorage.setItem = () => { throw new DOMException('denied', 'QuotaExceededError'); };
     expect(() => saveVisualPresetDocument(failingStorage, document)).toThrowError('denied');
+  });
+
+  it('groups built-ins before personal presets and marks their origins', () => {
+    const personal = addVisualPreset(
+      emptyVisualPresetDocument(),
+      '我的舞台',
+      defaultSettings,
+      'user-1',
+      createdAt
+    );
+
+    const options = createVisualPresetOptions(personal.presets);
+
+    expect(options.slice(0, 5).every((option) => option.origin === 'builtin')).toBe(true);
+    expect(options.at(-1)).toMatchObject({
+      id: 'user-1',
+      displayName: '我的舞台',
+      origin: 'user'
+    });
+  });
+
+  it('hides an identical same-name personal copy without deleting it', () => {
+    const builtIn = BUILT_IN_VISUAL_PRESETS[0];
+    const personal = addVisualPreset(
+      emptyVisualPresetDocument(),
+      `  ${builtIn.name}  `,
+      builtIn.settings,
+      'user-1',
+      createdAt
+    );
+
+    const options = createVisualPresetOptions(personal.presets);
+
+    expect(options.filter((option) => option.name === builtIn.name)).toHaveLength(1);
+    expect(personal.presets).toHaveLength(1);
+  });
+
+  it('labels a changed same-name personal preset as personal', () => {
+    const builtIn = BUILT_IN_VISUAL_PRESETS[0];
+    const personal = addVisualPreset(
+      emptyVisualPresetDocument(),
+      builtIn.name,
+      { ...builtIn.settings, sensitivity: builtIn.settings.sensitivity + 0.1 },
+      'user-1',
+      createdAt
+    );
+
+    expect(createVisualPresetOptions(personal.presets).at(-1)?.displayName)
+      .toBe('黑绿科技（个人）');
+  });
+
+  it('selects and restores only known built-in ids', () => {
+    expect(selectVisualPreset(emptyVisualPresetDocument(), 'builtin:black-purple-cool').selectedPresetId)
+      .toBe('builtin:black-purple-cool');
+    expect(selectVisualPreset(emptyVisualPresetDocument(), 'builtin:missing').selectedPresetId)
+      .toBeNull();
+
+    const knownStorage = memoryStorage({
+      [BROWSER_VISUAL_PRESETS_KEY]: JSON.stringify({
+        version: 1,
+        selectedPresetId: 'builtin:black-purple-cool',
+        presets: []
+      })
+    });
+    const unknownStorage = memoryStorage({
+      [BROWSER_VISUAL_PRESETS_KEY]: JSON.stringify({
+        version: 1,
+        selectedPresetId: 'builtin:missing',
+        presets: []
+      })
+    });
+
+    expect(loadVisualPresetDocument(knownStorage).selectedPresetId)
+      .toBe('builtin:black-purple-cool');
+    expect(loadVisualPresetDocument(unknownStorage).selectedPresetId).toBeNull();
+  });
+
+  it('maps a selected hidden duplicate to its visible built-in preset', () => {
+    const builtIn = BUILT_IN_VISUAL_PRESETS[1];
+    const personal = addVisualPreset(
+      emptyVisualPresetDocument(),
+      builtIn.name,
+      builtIn.settings,
+      'existing-chrome-preset',
+      createdAt
+    );
+
+    expect(resolveVisualPresetSelectionId(
+      personal.selectedPresetId,
+      personal.presets,
+      createVisualPresetOptions(personal.presets)
+    )).toBe(builtIn.id);
   });
 });

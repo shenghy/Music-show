@@ -62,6 +62,69 @@ export type HorizonPatchGeometry = {
   readonly polarSpan: number;
 };
 
+export type FlatDiscGeometry = {
+  readonly radius: number;
+  readonly diameter: number;
+  readonly horizontalOverscan: number;
+  readonly skyFraction: number;
+};
+
+export function getFlatDiscGeometry(radius: number): FlatDiscGeometry {
+  if (!Number.isFinite(radius) || radius <= 0) {
+    throw new RangeError('radius must be a positive finite number');
+  }
+  return {
+    radius,
+    diameter: radius * 2,
+    horizontalOverscan: 1.4,
+    skyFraction: 0.3
+  };
+}
+
+/** Creates a regular square lattice masked to a truly flat circular turntable. */
+export function createFlatDiscFrames(gridSize: number, radius: number): SphereFrame[] {
+  validateSphereArguments(gridSize, radius);
+  const step = radius * 2 / gridSize;
+  const cellSize = step * GPU_TERRAIN_APPEARANCE.frameCellCoverage;
+  const frames: SphereFrame[] = [];
+
+  for (let depthIndex = 0; depthIndex < gridSize; depthIndex += 1) {
+    const v = (depthIndex + 0.5) / gridSize;
+    const z = (v - 0.5) * radius * 2;
+    for (let widthIndex = 0; widthIndex < gridSize; widthIndex += 1) {
+      const u = (widthIndex + 0.5) / gridSize;
+      const x = (u - 0.5) * radius * 2;
+      const radialDistance = Math.hypot(x, z);
+      frames.push({
+        position: [x, 0, z],
+        normal: [0, 1, 0],
+        tangent: [1, 0, 0],
+        bitangent: [0, 0, -1],
+        u,
+        v,
+        hotspotDistance: Math.min(1, radialDistance / radius) * Math.PI / 2,
+        surfaceMask: radialDistance <= radius ? 1 : 0,
+        cellWidth: cellSize,
+        cellDepth: cellSize
+      });
+    }
+  }
+  return frames;
+}
+
+export function getFlatDiscCellDimensions(
+  frame: SphereFrame,
+  gridSize: number,
+  radius: number
+): SphereCellDimensions {
+  validateSphereArguments(gridSize, radius);
+  const side = radius * 2 / gridSize * GPU_TERRAIN_APPEARANCE.frameCellCoverage;
+  return {
+    x: frame.cellWidth ?? side,
+    z: frame.cellDepth ?? side
+  };
+}
+
 export function getCircularSag(radius: number, chordWidth: number): number {
   if (!Number.isFinite(radius) || radius <= 0 || !Number.isFinite(chordWidth)
     || chordWidth <= 0 || chordWidth >= radius * 2) {

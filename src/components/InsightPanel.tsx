@@ -1,25 +1,22 @@
 import {
-  Cloud,
   Gauge,
   Orbit,
   Radio,
   RotateCcw,
   SlidersHorizontal,
   Sparkles,
-  Waves,
-  WifiOff
+  Waves
 } from 'lucide-react';
 import type { ReactElement } from 'react';
-import type { AppSettings, ReactorThemeSelection, SongInsight, VisualTheme } from '../types';
-import type { VisualPreset } from '../settings/visualPresets';
+import type { AppSettings, ReactorThemeSelection } from '../types';
+import type { VisualPresetOption } from '../settings/visualPresets';
 import { PresetControls } from './PresetControls';
 
 type InsightPanelProps = {
-  insight: SongInsight;
   settings: AppSettings;
   onSettingsChange: (settings: Partial<AppSettings>) => void;
   onResetSettings: () => void;
-  presets: VisualPreset[];
+  presets: VisualPresetOption[];
   selectedPresetId: string | null;
   presetModified: boolean;
   presetMessage: string | null;
@@ -30,13 +27,11 @@ type InsightPanelProps = {
   onDeletePreset: () => void;
 };
 
-const semanticThemes: VisualTheme[] = ['abstract', 'sea', 'love_duet', 'landscape', 'city'];
 const reactorThemes: ReactorThemeSelection[] = [
-  'auto', 'violet', 'abyss', 'magma', 'black', 'techGreen'
+  'violet', 'abyss', 'magma', 'black', 'techGreen', 'ricePaper'
 ];
 
 export function InsightPanel({
-  insight,
   settings,
   onSettingsChange,
   onResetSettings,
@@ -57,15 +52,7 @@ export function InsightPanel({
           <span className="eyebrow">Reactor Console</span>
           <h2>声音地形控制台</h2>
         </div>
-        {insight.source === 'online' ? <Cloud size={20} /> : <WifiOff size={20} />}
       </div>
-
-      <div className="insight-readout">
-        <span className="theme-chip">{labelSemanticTheme(insight.theme)}</span>
-        <strong>{Math.round(insight.confidence * 100)}%</strong>
-        <small>{sourceLabel(insight.source)}</small>
-      </div>
-      <p className="summary-text">{insight.summary}</p>
 
       <PresetControls
         message={presetMessage}
@@ -135,7 +122,7 @@ export function InsightPanel({
         <Toggle
           checked={settings.cameraRotation}
           icon={<Orbit size={15} />}
-          label="球体随音乐旋转"
+          label="圆盘随音乐旋转"
           onChange={(cameraRotation) => onSettingsChange({ cameraRotation })}
         />
         <Toggle
@@ -150,13 +137,6 @@ export function InsightPanel({
           label="高频火花流星"
           onChange={(sparksEnabled) => onSettingsChange({ sparksEnabled })}
         />
-        <Toggle
-          checked={settings.onlineSearch}
-          icon={<Radio size={15} />}
-          label="联网语义识别"
-          onChange={(onlineSearch) => onSettingsChange({ onlineSearch })}
-        />
-
         <ColorControl
           label="冲击中心颜色"
           value={settings.impactColorStart}
@@ -177,6 +157,20 @@ export function InsightPanel({
           value={settings.pulseColorEnd}
           onChange={(pulseColorEnd) => onSettingsChange({ pulseColorEnd })}
         />
+        <ColorControl
+          label="高频高亮颜色"
+          value={settings.trebleHighlightColor}
+          onChange={(trebleHighlightColor) => onSettingsChange({ trebleHighlightColor })}
+        />
+        <ControlRange
+          icon={<Sparkles size={15} />}
+          label="高亮触发高度"
+          min={0.4}
+          max={0.95}
+          step={0.01}
+          value={settings.trebleHighlightThreshold}
+          onChange={(trebleHighlightThreshold) => onSettingsChange({ trebleHighlightThreshold })}
+        />
 
         <div className="palette-grid" aria-label="反应堆色彩主题">
           {reactorThemes.map((theme) => (
@@ -191,21 +185,6 @@ export function InsightPanel({
           ))}
         </div>
 
-        <details className="semantic-settings">
-          <summary>语义场景回退</summary>
-          <div className="theme-grid" aria-label="默认语义主题">
-            {semanticThemes.map((theme) => (
-              <button
-                className={settings.defaultTheme === theme ? 'selected' : ''}
-                key={theme}
-                type="button"
-                onClick={() => onSettingsChange({ defaultTheme: theme })}
-              >
-                {labelSemanticTheme(theme)}
-              </button>
-            ))}
-          </div>
-        </details>
       </div>
 
       <button className="reset-button" type="button" onClick={onResetSettings}>
@@ -296,32 +275,13 @@ function Toggle({
   );
 }
 
-function labelSemanticTheme(theme: VisualTheme): string {
-  return {
-    sea: '深海',
-    love_duet: '双声',
-    landscape: '地景',
-    city: '城市',
-    abstract: '抽象'
-  }[theme];
-}
-
 function labelReactorTheme(theme: ReactorThemeSelection): string {
   return {
-    auto: '语义自动',
     violet: '紫晶核心',
     abyss: '深渊蓝',
     magma: '熔岩红',
     black: '黑色',
-    techGreen: '科技绿'
+    techGreen: '科技绿',
+    ricePaper: '宣纸白'
   }[theme];
-}
-
-function sourceLabel(source: SongInsight['source']): string {
-  return {
-    online: '联网歌词与简介',
-    fallback: '本地文件信息',
-    disabled: '联网搜索已关闭',
-    metadata: '音乐标签'
-  }[source];
 }

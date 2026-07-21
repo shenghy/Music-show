@@ -5,10 +5,32 @@ import { normalizeSettings } from '../src/settings/visualizerSettings';
 describe('visualizer settings boundaries', () => {
   it('uses the approved dark blue-purple impact gradient by default', () => {
     expect(defaultSettings).toMatchObject({
+      reactorTheme: 'violet',
       impactColorStart: '#24105e',
       impactColorEnd: '#6329b8',
       pulseColorStart: '#4f7dff',
-      pulseColorEnd: '#9b5cff'
+      pulseColorEnd: '#9b5cff',
+      trebleHighlightColor: '#ffd84d',
+      trebleHighlightThreshold: 0.75
+    });
+    expect(defaultSettings).not.toHaveProperty('onlineSearch');
+    expect(defaultSettings).not.toHaveProperty('defaultTheme');
+  });
+
+  it('normalizes the treble highlight color and clamps its height threshold', () => {
+    expect(normalizeSettings({
+      trebleHighlightColor: '#F0C020',
+      trebleHighlightThreshold: 0.1
+    })).toMatchObject({
+      trebleHighlightColor: '#f0c020',
+      trebleHighlightThreshold: 0.4
+    });
+    expect(normalizeSettings({
+      trebleHighlightColor: 'yellow',
+      trebleHighlightThreshold: 4
+    })).toMatchObject({
+      trebleHighlightColor: defaultSettings.trebleHighlightColor,
+      trebleHighlightThreshold: 0.95
     });
   });
 
@@ -46,9 +68,28 @@ describe('visualizer settings boundaries', () => {
     expect(settings.pulseColorEnd).toBe(defaultSettings.pulseColorEnd);
   });
 
-  it('accepts both persistent grid-only theme selections', () => {
-    expect(normalizeSettings({ reactorTheme: 'black' }).reactorTheme).toBe('black');
-    expect(normalizeSettings({ reactorTheme: 'techGreen' }).reactorTheme).toBe('techGreen');
+  it('accepts all six persistent manual theme selections', () => {
+    for (const reactorTheme of [
+      'violet', 'abyss', 'magma', 'black', 'techGreen', 'ricePaper'
+    ] as const) {
+      expect(normalizeSettings({ reactorTheme }).reactorTheme).toBe(reactorTheme);
+    }
+  });
+
+  it('migrates legacy semantic settings to violet without changing visual values', () => {
+    const settings = normalizeSettings({
+      reactorTheme: 'auto',
+      onlineSearch: true,
+      defaultTheme: 'sea',
+      terrainHeight: 1.4,
+      pulseColorStart: '#123456'
+    } as never);
+
+    expect(settings.reactorTheme).toBe('violet');
+    expect(settings.terrainHeight).toBe(1.4);
+    expect(settings.pulseColorStart).toBe('#123456');
+    expect(settings).not.toHaveProperty('onlineSearch');
+    expect(settings).not.toHaveProperty('defaultTheme');
   });
 
   it('normalizes valid impact colors and independently rejects malformed values', () => {

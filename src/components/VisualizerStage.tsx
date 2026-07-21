@@ -1,43 +1,56 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import type { MutableRefObject, ReactElement } from 'react';
-import type { AudioFeatures, AppSettings, SongInsight, VisualTheme } from '../types';
+import type { AudioFeatures, AppSettings } from '../types';
+import { completeStartup, failStartup, reportStartupStage } from '../startup/startupProgress';
 import { ParticleDirector } from '../visual/ParticleDirector';
-import { createRenderInsight } from '../visual/renderInsight';
 
 type VisualizerStageProps = {
   features: AudioFeatures;
   featureSource: MutableRefObject<AudioFeatures>;
-  insight: SongInsight;
   settings: AppSettings;
-  visualTheme: VisualTheme;
 };
 
-export function VisualizerStage({ features, featureSource, insight, settings, visualTheme }: VisualizerStageProps): ReactElement {
+export function VisualizerStage({ features, featureSource, settings }: VisualizerStageProps): ReactElement {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const directorRef = useRef<ParticleDirector | null>(null);
   const startedAtRef = useRef(performance.now());
-  const renderInsight = useMemo(() => createRenderInsight(insight, visualTheme), [insight, visualTheme]);
-  const insightRef = useRef(renderInsight);
-
-  useEffect(() => {
-    insightRef.current = renderInsight;
-  }, [renderInsight]);
-
   useEffect(() => {
     if (!mountRef.current) {
       return;
     }
 
-    const director = new ParticleDirector({ mount: mountRef.current, settings });
+    let director: ParticleDirector;
+    try {
+      director = new ParticleDirector({ mount: mountRef.current, settings });
+      reportStartupStage('terrain');
+    } catch (error) {
+      failStartup();
+      throw error;
+    }
+
     let animationFrame: number | null = null;
+    let firstFramePending = true;
     directorRef.current = director;
 
     const render = () => {
-      director.update(
-        featureSource.current,
-        (performance.now() - startedAtRef.current) / 1000,
-        insightRef.current
-      );
+      if (firstFramePending) {
+        reportStartupStage('firstFrame');
+      }
+
+      try {
+        director.update(
+          featureSource.current,
+          (performance.now() - startedAtRef.current) / 1000
+        );
+        if (firstFramePending) {
+          firstFramePending = false;
+          completeStartup();
+        }
+      } catch (error) {
+        failStartup();
+        throw error;
+      }
+
       animationFrame = requestAnimationFrame(render);
     };
 
@@ -56,13 +69,9 @@ export function VisualizerStage({ features, featureSource, insight, settings, vi
   }, [settings]);
 
   return (
-    <div className={`visualizer theme-${renderInsight.theme}`}>
+    <div className="visualizer">
       <div ref={mountRef} className="visualizer-canvas" />
       <div className="visualizer-overlay">
-        <div>
-          <span className="eyebrow">Scene Director</span>
-          <h1>{themeTitle(renderInsight.theme)}</h1>
-        </div>
         <div className="meter-bank" aria-label="音频频段能量">
           <Meter label="Bass" value={features.bassEnergy} />
           <Meter label="Mid" value={features.midEnergy} />
@@ -82,15 +91,4 @@ function Meter({ label, value }: { label: string; value: number }): ReactElement
       </div>
     </div>
   );
-}
-
-function themeTitle(theme: SongInsight['theme']): string {
-  const labels = {
-    sea: '深海声场',
-    love_duet: '双声共振',
-    landscape: '地脉流动',
-    city: '霓虹反应堆',
-    abstract: '声音星球'
-  };
-  return labels[theme];
 }

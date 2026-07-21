@@ -12,7 +12,61 @@ export type FireworkParticleSample = {
   opacity: number;
 };
 
+export type ImpactParticleProfile = {
+  kind: 'rise' | 'burst' | 'debris';
+  life: number;
+  outwardScale: number;
+  tangentScale: number;
+  sizeScale: number;
+  brightnessScale: number;
+  travelScale: number;
+};
+
 const GRAVITY = 6.8;
+
+export function getImpactBurstParticleCount(energy: number): number {
+  return Math.round(160 + clampFinite(energy, 0, 1) * 50);
+}
+
+export function createImpactParticleProfile(
+  normalizedIndex: number,
+  energy: number
+): ImpactParticleProfile {
+  const ratio = clampFinite(normalizedIndex, 0, 1);
+  const strength = clampFinite(energy, 0, 1);
+  const variation = seeded(Math.floor(ratio * 1000), 143.7 + strength * 17);
+  if (ratio < 0.7) {
+    return {
+      kind: 'rise',
+      life: sampleCubeLifetime(Math.floor(ratio * 1000), strength),
+      outwardScale: 1,
+      tangentScale: 0.48 + variation * 0.24,
+      sizeScale: 0.72 + variation * 0.32,
+      brightnessScale: 1.05 + strength * 0.12 + variation * 0.18,
+      travelScale: sampleCubeScreenTarget(Math.floor(ratio * 1000))
+    };
+  }
+  if (ratio < 0.9) {
+    return {
+      kind: 'burst',
+      life: 0.62 + strength * 0.12 + variation * 0.14,
+      outwardScale: 0.78 + strength * 0.14 + variation * 0.1,
+      tangentScale: 0.92 + variation * 0.34,
+      sizeScale: 0.78 + variation * 0.28,
+      brightnessScale: 0.82 + strength * 0.1 + variation * 0.12,
+      travelScale: 0.32 + variation * 0.23
+    };
+  }
+  return {
+    kind: 'debris',
+    life: 0.28 + strength * 0.1 + variation * 0.17,
+    outwardScale: 0.32 + strength * 0.12 + variation * 0.1,
+    tangentScale: 1.34 + variation * 0.56,
+    sizeScale: 0.34 + variation * 0.28,
+    brightnessScale: 0.42 + strength * 0.08 + variation * 0.12,
+    travelScale: 0.16 + variation * 0.16
+  };
+}
 
 export function createFireworkLaunch(seed: number, energy: number): FireworkLaunch {
   const safeSeed = Number.isFinite(seed) ? seed : 0;
@@ -60,3 +114,4 @@ function clampFinite(value: number, min: number, max: number): number {
   const finite = Number.isFinite(value) ? value : min;
   return Math.min(max, Math.max(min, finite));
 }
+import { sampleCubeLifetime, sampleCubeScreenTarget } from './crystalCubeFirework';

@@ -1,4 +1,5 @@
 import type { Track } from '../types';
+import { DEFAULT_DEMO_TRACK_ID } from './defaultTrack';
 
 export type TrackWithMedia = Track & { mediaUrl: string };
 
@@ -22,7 +23,11 @@ export function resolvePickedTracks(
     };
   }
 
-  const seen = new Set(existing.map((track) => track.filePath));
+  const seen = new Set(
+    existing
+      .filter((track) => track.id !== DEFAULT_DEMO_TRACK_ID)
+      .map((track) => track.filePath)
+  );
   const tracks = [...existing, ...picked.filter((track) => !seen.has(track.filePath))];
   const selectedId = currentId ?? tracks[0]?.id ?? null;
   const trackToPlay = playAfterPick ? tracks.find((track) => track.id === selectedId) ?? null : null;

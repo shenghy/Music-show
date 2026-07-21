@@ -3,12 +3,14 @@ import type { AppSettings } from '../types.js';
 import {
   VisualPresetError,
   addVisualPreset,
+  createVisualPresetOptions,
   deleteVisualPreset,
   emptyVisualPresetDocument,
   findVisualPresetByName,
   loadVisualPresetDocument,
   overwriteVisualPreset,
   renameVisualPreset,
+  resolveVisualPresetSelectionId,
   saveVisualPresetDocument,
   selectVisualPreset,
   visualPresetMatchesSettings,
@@ -26,10 +28,25 @@ export function useVisualPresets(
     setDocument(loadVisualPresetDocument(window.localStorage));
   }, []);
 
-  const selectedPreset = useMemo(
-    () => document.presets.find((preset) => preset.id === document.selectedPresetId) ?? null,
-    [document]
+  const presets = useMemo(
+    () => createVisualPresetOptions(document.presets),
+    [document.presets]
   );
+  const selectedPresetId = useMemo(
+    () => resolveVisualPresetSelectionId(
+      document.selectedPresetId,
+      document.presets,
+      presets
+    ),
+    [document.presets, document.selectedPresetId, presets]
+  );
+  const selectedPreset = useMemo(
+    () => presets.find((preset) => preset.id === selectedPresetId) ?? null,
+    [presets, selectedPresetId]
+  );
+  const selectedPersonalPreset = selectedPreset?.origin === 'user'
+    ? document.presets.find((preset) => preset.id === selectedPreset.id) ?? null
+    : null;
   const modified = selectedPreset
     ? !visualPresetMatchesSettings(selectedPreset.settings, settings)
     : false;
@@ -47,7 +64,7 @@ export function useVisualPresets(
   }, []);
 
   const onSelectPreset = useCallback((id: string | null) => {
-    const preset = id ? document.presets.find((entry) => entry.id === id) : undefined;
+    const preset = id ? presets.find((entry) => entry.id === id) : undefined;
     const next = selectVisualPreset(document, preset?.id ?? null);
     if (!persistDocument(next, preset ? `已应用“${preset.name}”` : '已切换到临时配置')) {
       return;
@@ -55,7 +72,7 @@ export function useVisualPresets(
     if (preset) {
       void updateSettings(preset.settings);
     }
-  }, [document, persistDocument, updateSettings]);
+  }, [document, persistDocument, presets, updateSettings]);
 
   const onSavePresetAs = useCallback(() => {
     const name = window.prompt('请输入预设名称');
@@ -91,20 +108,20 @@ export function useVisualPresets(
   }, [document, persistDocument, settings]);
 
   const onOverwritePreset = useCallback(() => {
-    if (!selectedPreset || !window.confirm(`确定覆盖“${selectedPreset.name}”吗？`)) {
+    if (!selectedPersonalPreset || !window.confirm(`确定覆盖“${selectedPersonalPreset.name}”吗？`)) {
       return;
     }
     persistDocument(
-      overwriteVisualPreset(document, selectedPreset.id, settings, new Date().toISOString()),
-      `已覆盖“${selectedPreset.name}”`
+      overwriteVisualPreset(document, selectedPersonalPreset.id, settings, new Date().toISOString()),
+      `已覆盖“${selectedPersonalPreset.name}”`
     );
-  }, [document, persistDocument, selectedPreset, settings]);
+  }, [document, persistDocument, selectedPersonalPreset, settings]);
 
   const onRenamePreset = useCallback(() => {
-    if (!selectedPreset) {
+    if (!selectedPersonalPreset) {
       return;
     }
-    const name = window.prompt('请输入新的预设名称', selectedPreset.name);
+    const name = window.prompt('请输入新的预设名称', selectedPersonalPreset.name);
     if (name === null) {
       return;
     }
@@ -112,46 +129,46 @@ export function useVisualPresets(
     try {
       const duplicate = findVisualPresetByName(document, name);
       const timestamp = new Date().toISOString();
-      if (duplicate && duplicate.id !== selectedPreset.id) {
+      if (duplicate && duplicate.id !== selectedPersonalPreset.id) {
         if (!window.confirm(`预设“${duplicate.name}”已存在，是否覆盖？`)) {
           return;
         }
         const replaced = overwriteVisualPreset(
           document,
           duplicate.id,
-          selectedPreset.settings,
+          selectedPersonalPreset.settings,
           timestamp
         );
         persistDocument(
-          deleteVisualPreset(replaced, selectedPreset.id),
+          deleteVisualPreset(replaced, selectedPersonalPreset.id),
           `已重命名为“${duplicate.name}”`
         );
         return;
       }
 
-      const next = renameVisualPreset(document, selectedPreset.id, name, timestamp);
+      const next = renameVisualPreset(document, selectedPersonalPreset.id, name, timestamp);
       persistDocument(
         next,
-        `已重命名为“${next.presets.find((entry) => entry.id === selectedPreset.id)?.name ?? name.trim()}”`
+        `已重命名为“${next.presets.find((entry) => entry.id === selectedPersonalPreset.id)?.name ?? name.trim()}”`
       );
     } catch (error) {
       setMessage(presetErrorMessage(error));
     }
-  }, [document, persistDocument, selectedPreset]);
+  }, [document, persistDocument, selectedPersonalPreset]);
 
   const onDeletePreset = useCallback(() => {
-    if (!selectedPreset || !window.confirm(`确定删除“${selectedPreset.name}”吗？`)) {
+    if (!selectedPersonalPreset || !window.confirm(`确定删除“${selectedPersonalPreset.name}”吗？`)) {
       return;
     }
     persistDocument(
-      deleteVisualPreset(document, selectedPreset.id),
-      `已删除“${selectedPreset.name}”`
+      deleteVisualPreset(document, selectedPersonalPreset.id),
+      `已删除“${selectedPersonalPreset.name}”`
     );
-  }, [document, persistDocument, selectedPreset]);
+  }, [document, persistDocument, selectedPersonalPreset]);
 
   return {
-    presets: document.presets,
-    selectedPresetId: document.selectedPresetId,
+    presets,
+    selectedPresetId,
     presetModified: modified,
     presetMessage: message,
     onSelectPreset,

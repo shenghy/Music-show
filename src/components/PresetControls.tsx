@@ -1,8 +1,8 @@
 import type { ChangeEvent, ReactElement } from 'react';
-import type { VisualPreset } from '../settings/visualPresets';
+import type { VisualPresetOption } from '../settings/visualPresets';
 
 export type PresetControlsProps = {
-  presets: VisualPreset[];
+  presets: VisualPresetOption[];
   selectedPresetId: string | null;
   modified: boolean;
   message: string | null;
@@ -25,6 +25,10 @@ export function PresetControls({
   onDelete
 }: PresetControlsProps): ReactElement {
   const hasSelection = selectedPresetId !== null;
+  const selectedPreset = presets.find((preset) => preset.id === selectedPresetId);
+  const canManage = selectedPreset?.origin === 'user';
+  const builtInPresets = presets.filter((preset) => preset.origin === 'builtin');
+  const personalPresets = presets.filter((preset) => preset.origin === 'user');
 
   const handleSelect = (event: ChangeEvent<HTMLSelectElement>) => {
     onSelect(event.target.value || null);
@@ -39,16 +43,25 @@ export function PresetControls({
       <div className="preset-row">
         <select aria-label="我的预设" value={selectedPresetId ?? ''} onChange={handleSelect}>
           <option value="">临时配置</option>
-          {presets.map((preset) => (
-            <option key={preset.id} value={preset.id}>{preset.name}</option>
-          ))}
+          <optgroup label="内置预设">
+            {builtInPresets.map((preset) => (
+              <option key={preset.id} value={preset.id}>{preset.displayName}</option>
+            ))}
+          </optgroup>
+          {personalPresets.length > 0 ? (
+            <optgroup label="我的预设">
+              {personalPresets.map((preset) => (
+                <option key={preset.id} value={preset.id}>{preset.displayName}</option>
+              ))}
+            </optgroup>
+          ) : null}
         </select>
         <button type="button" onClick={onSaveAs}>保存为</button>
       </div>
       <div className="preset-actions">
-        <button disabled={!hasSelection} type="button" onClick={onOverwrite}>覆盖</button>
-        <button disabled={!hasSelection} type="button" onClick={onRename}>重命名</button>
-        <button disabled={!hasSelection} type="button" onClick={onDelete}>删除</button>
+        <button disabled={!canManage} type="button" onClick={onOverwrite}>覆盖</button>
+        <button disabled={!canManage} type="button" onClick={onRename}>重命名</button>
+        <button disabled={!canManage} type="button" onClick={onDelete}>删除</button>
       </div>
       {message ? <small className="preset-message" role="status">{message}</small> : null}
     </section>

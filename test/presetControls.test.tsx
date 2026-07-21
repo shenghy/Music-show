@@ -3,7 +3,11 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { PresetControls } from '../src/components/PresetControls';
 import { defaultSettings } from '../src/settings/defaultSettings';
-import { extractVisualPresetSettings, type VisualPreset } from '../src/settings/visualPresets';
+import {
+  createVisualPresetOptions,
+  extractVisualPresetSettings,
+  type VisualPreset
+} from '../src/settings/visualPresets';
 
 const presets: VisualPreset[] = [
   {
@@ -21,6 +25,7 @@ const presets: VisualPreset[] = [
     updatedAt: '2026-07-19T00:00:00.000Z'
   }
 ];
+const options = createVisualPresetOptions(presets);
 
 const callbacks = {
   onSelect: () => undefined,
@@ -37,7 +42,7 @@ describe('preset controls', () => {
         {...callbacks}
         message={null}
         modified
-        presets={presets}
+        presets={options}
         selectedPresetId="preset-1"
       />
     );
@@ -57,7 +62,7 @@ describe('preset controls', () => {
         {...callbacks}
         message={null}
         modified={false}
-        presets={presets}
+        presets={options}
         selectedPresetId={null}
       />
     );
@@ -72,7 +77,7 @@ describe('preset controls', () => {
         {...callbacks}
         message="保存失败，请检查浏览器存储空间或隐私设置"
         modified={false}
-        presets={presets}
+        presets={options}
         selectedPresetId="preset-1"
       />
     );
@@ -87,5 +92,46 @@ describe('preset controls', () => {
     expect(styles).toMatch(/\.preset-controls\s*\{/);
     expect(styles).toMatch(/\.preset-actions[\s\S]*?flex-wrap:\s*wrap/);
     expect(styles).toMatch(/\.preset-status[\s\S]*?color:/);
+  });
+
+  it('renders separate built-in and personal groups', () => {
+    const html = renderToStaticMarkup(
+      <PresetControls
+        {...callbacks}
+        message={null}
+        modified={false}
+        presets={options}
+        selectedPresetId="builtin:black-purple-cool"
+      />
+    );
+
+    expect(html).toContain('<optgroup label="内置预设">');
+    expect(html).toContain('<optgroup label="我的预设">');
+    expect(html).toContain('黑紫酷炫');
+    expect(html).toContain('深海紫光');
+  });
+
+  it('only allows management actions for a selected personal preset', () => {
+    const builtInHtml = renderToStaticMarkup(
+      <PresetControls
+        {...callbacks}
+        message={null}
+        modified={false}
+        presets={options}
+        selectedPresetId="builtin:black-purple-cool"
+      />
+    );
+    const userHtml = renderToStaticMarkup(
+      <PresetControls
+        {...callbacks}
+        message={null}
+        modified={false}
+        presets={options}
+        selectedPresetId="preset-1"
+      />
+    );
+
+    expect(builtInHtml.match(/disabled=""/g)).toHaveLength(3);
+    expect(userHtml).not.toContain('disabled=""');
   });
 });

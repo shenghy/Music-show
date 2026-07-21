@@ -1,4 +1,4 @@
-import type { GridTheme, ReactorTheme, ReactorThemeSelection, VisualTheme } from '../types';
+import type { GridTheme, ReactorTheme, ReactorThemeSelection } from '../types';
 
 export type ReactorThemeConfig = {
   background: number;
@@ -67,6 +67,11 @@ export const GRID_THEMES: Record<GridTheme, GridThemeConfig> = {
     base: 0x031c13,
     core: 0x39ff88,
     gradient: [0x011008, 0x064e32, 0x18c96e, 0xa7ffd0]
+  },
+  ricePaper: {
+    base: 0x17191a,
+    core: 0xe7ddc5,
+    gradient: [0x17191a, 0x68635b, 0xd8d0bc, 0xf2ebdd]
   }
 };
 
@@ -90,24 +95,14 @@ function mixColorChannel(start: number, end: number, amount: number, shift: numb
   return Math.round(startChannel + (endChannel - startChannel) * amount);
 }
 
-export function resolveReactorTheme(selection: ReactorThemeSelection, semanticTheme: VisualTheme): ReactorTheme {
+export function resolveReactorTheme(selection: ReactorThemeSelection): ReactorTheme {
   if (selection === 'violet' || selection === 'abyss' || selection === 'magma') {
     return selection;
   }
 
-  return resolveSemanticTheme(semanticTheme);
-}
-
-export function resolveGridTheme(selection: ReactorThemeSelection, semanticTheme: VisualTheme): GridTheme {
-  return selection === 'auto' ? resolveSemanticTheme(semanticTheme) : selection;
-}
-
-function resolveSemanticTheme(semanticTheme: VisualTheme): ReactorTheme {
-  if (semanticTheme === 'sea') {
-    return 'abyss';
-  }
-  if (semanticTheme === 'landscape') {
-    return 'magma';
-  }
   return 'violet';
+}
+
+export function resolveGridTheme(selection: ReactorThemeSelection): GridTheme {
+  return selection;
 }

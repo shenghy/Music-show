@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { resolvePickedTracks } from '../src/playback/trackQueue';
+import { createDefaultDemoTrack } from '../src/playback/defaultTrack';
 import type { Track } from '../src/types';
 
 type TrackWithMedia = Track & { mediaUrl: string };
@@ -38,5 +39,14 @@ describe('resolvePickedTracks', () => {
     expect(result.tracks).toEqual([firstTrack, secondTrack]);
     expect(result.selectedId).toBe(firstTrack.id);
     expect(result.trackToPlay).toBeNull();
+  });
+
+  it('allows a local file with the same filename as the built-in demo', () => {
+    const demo = createDefaultDemoTrack('test.mp3', 'https://example.com/app/');
+    const localTest = { ...firstTrack, id: 'local-test', filePath: 'test.mp3' };
+
+    const result = resolvePickedTracks([demo], [localTest], demo.id, false);
+
+    expect(result.tracks).toEqual([demo, localTest]);
   });
 });

@@ -1,11 +1,14 @@
 import type { AppSettings } from '../types.js';
+import {
+  BUILT_IN_VISUAL_PRESETS,
+  isBuiltInVisualPresetId
+} from './builtInVisualPresets.js';
 import { defaultSettings } from './defaultSettings.js';
 import { normalizeSettings } from './visualizerSettings.js';
 
 export const VISUAL_PRESET_FIELDS = [
   'visualIntensity',
   'particleQuality',
-  'defaultTheme',
   'sensitivity',
   'terrainHeight',
   'motionSpeed',
@@ -18,7 +21,9 @@ export const VISUAL_PRESET_FIELDS = [
   'impactColorStart',
   'impactColorEnd',
   'pulseColorStart',
-  'pulseColorEnd'
+  'pulseColorEnd',
+  'trebleHighlightColor',
+  'trebleHighlightThreshold'
 ] as const;
 
 export type VisualPresetField = typeof VISUAL_PRESET_FIELDS[number];
@@ -33,6 +38,14 @@ export type VisualPreset = {
   settings: VisualPresetSettings;
   createdAt: string;
   updatedAt: string;
+};
+
+export type VisualPresetOption = {
+  id: string;
+  name: string;
+  displayName: string;
+  settings: VisualPresetSettings;
+  origin: 'builtin' | 'user';
 };
 
 export type VisualPresetDocument = {
@@ -62,7 +75,6 @@ export function extractVisualPresetSettings(settings: AppSettings): VisualPreset
   return {
     visualIntensity: settings.visualIntensity,
     particleQuality: settings.particleQuality,
-    defaultTheme: settings.defaultTheme,
     sensitivity: settings.sensitivity,
     terrainHeight: settings.terrainHeight,
     motionSpeed: settings.motionSpeed,
@@ -75,7 +87,9 @@ export function extractVisualPresetSettings(settings: AppSettings): VisualPreset
     impactColorStart: settings.impactColorStart,
     impactColorEnd: settings.impactColorEnd,
     pulseColorStart: settings.pulseColorStart,
-    pulseColorEnd: settings.pulseColorEnd
+    pulseColorEnd: settings.pulseColorEnd,
+    trebleHighlightColor: settings.trebleHighlightColor,
+    trebleHighlightThreshold: settings.trebleHighlightThreshold
   };
 }
 
@@ -84,8 +98,7 @@ export function normalizeVisualPresetSettings(
 ): VisualPresetSettings {
   return extractVisualPresetSettings(normalizeSettings({
     ...defaultSettings,
-    ...value,
-    onlineSearch: defaultSettings.onlineSearch
+    ...value
   }));
 }
 
@@ -96,6 +109,68 @@ export function visualPresetMatchesSettings(
   const normalizedPreset = normalizeVisualPresetSettings(preset);
   const current = extractVisualPresetSettings(normalizeSettings(settings));
   return VISUAL_PRESET_FIELDS.every((field) => normalizedPreset[field] === current[field]);
+}
+
+export function visualPresetSettingsEqual(
+  left: VisualPresetSettings,
+  right: VisualPresetSettings
+): boolean {
+  const normalizedLeft = normalizeVisualPresetSettings(left);
+  const normalizedRight = normalizeVisualPresetSettings(right);
+  return VISUAL_PRESET_FIELDS.every(
+    (field) => normalizedLeft[field] === normalizedRight[field]
+  );
+}
+
+export function createVisualPresetOptions(
+  personalPresets: readonly VisualPreset[]
+): VisualPresetOption[] {
+  const builtIns: VisualPresetOption[] = BUILT_IN_VISUAL_PRESETS.map((preset) => ({
+    id: preset.id,
+    name: preset.name,
+    displayName: preset.name,
+    settings: normalizeVisualPresetSettings(preset.settings),
+    origin: 'builtin'
+  }));
+  const users = personalPresets.flatMap<VisualPresetOption>((preset) => {
+    const sameName = BUILT_IN_VISUAL_PRESETS.find(
+      (entry) => normalizedNameKey(entry.name) === normalizedNameKey(preset.name)
+    );
+    if (sameName && visualPresetSettingsEqual(sameName.settings, preset.settings)) {
+      return [];
+    }
+    return [{
+      id: preset.id,
+      name: preset.name,
+      displayName: sameName ? `${preset.name}（个人）` : preset.name,
+      settings: preset.settings,
+      origin: 'user'
+    }];
+  });
+  return [...builtIns, ...users];
+}
+
+export function resolveVisualPresetSelectionId(
+  selectedPresetId: string | null,
+  personalPresets: readonly VisualPreset[],
+  options: readonly VisualPresetOption[]
+): string | null {
+  if (!selectedPresetId) {
+    return null;
+  }
+  if (options.some((option) => option.id === selectedPresetId)) {
+    return selectedPresetId;
+  }
+  const hiddenPersonalPreset = personalPresets.find(
+    (preset) => preset.id === selectedPresetId
+  );
+  if (!hiddenPersonalPreset) {
+    return null;
+  }
+  return BUILT_IN_VISUAL_PRESETS.find((builtIn) => (
+    normalizedNameKey(builtIn.name) === normalizedNameKey(hiddenPersonalPreset.name)
+    && visualPresetSettingsEqual(builtIn.settings, hiddenPersonalPreset.settings)
+  ))?.id ?? null;
 }
 
 export function findVisualPresetByName(
@@ -187,7 +262,10 @@ export function selectVisualPreset(
   document: VisualPresetDocument,
   id: string | null
 ): VisualPresetDocument {
-  const selectedPresetId = id && document.presets.some((preset) => preset.id === id) ? id : null;
+  const selectedPresetId = id && (
+    isBuiltInVisualPresetId(id)
+    || document.presets.some((preset) => preset.id === id)
+  ) ? id : null;
   return { ...document, selectedPresetId };
 }
 
@@ -249,7 +327,7 @@ function normalizeVisualPresetDocument(value: unknown): VisualPresetDocument {
   }
 
   const selectedPresetId = typeof value.selectedPresetId === 'string'
-    && ids.has(value.selectedPresetId)
+    && (ids.has(value.selectedPresetId) || isBuiltInVisualPresetId(value.selectedPresetId))
     ? value.selectedPresetId
     : null;
   return { version: 1, selectedPresetId, presets };
@@ -261,6 +339,10 @@ function normalizePresetName(name: string): string {
     throw new VisualPresetError('invalid-name', '预设名称需要包含 1 到 30 个字符');
   }
   return normalized;
+}
+
+function normalizedNameKey(name: string): string {
+  return name.trim().toLocaleLowerCase();
 }
 
 function requirePreset(document: VisualPresetDocument, id: string): VisualPreset {

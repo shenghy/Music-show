@@ -1,8 +1,11 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import { GRID_COLUMN_WIDTH_SCALE } from '../src/visual/gridAppearance';
 import {
+  createFlatDiscFrames,
   createHorizonPatchFrames,
   createSphereFrames,
+  getFlatDiscCellDimensions,
+  getFlatDiscGeometry,
   getCircularSag,
   getHorizonPatchGeometry,
   getHorizonPatchCellDimensions,
@@ -44,6 +47,49 @@ const terrainInput = (
   motionSpeed: 1,
   ripplesEnabled: true,
   ...overrides
+});
+
+describe('flat disc terrain frames', () => {
+  it('creates a deterministic circular mask on one flat upward-facing plane', () => {
+    const frames = createFlatDiscFrames(40, 126);
+    const active = frames.filter((frame) => frame.surfaceMask === 1);
+
+    expect(frames).toHaveLength(1_600);
+    expect(createFlatDiscFrames(40, 126)).toEqual(frames);
+    expect(frames[0].surfaceMask).toBe(0);
+    expect(active.length).toBeGreaterThan(1_200);
+    expect(active.length).toBeLessThan(1_300);
+    for (const frame of active) {
+      expect(frame.position[1]).toBe(0);
+      expect(frame.normal).toEqual([0, 1, 0]);
+      expect(frame.tangent).toEqual([1, 0, 0]);
+      expect(frame.bitangent).toEqual([0, 0, -1]);
+      expect(Math.hypot(frame.position[0], frame.position[2])).toBeLessThanOrEqual(126);
+    }
+  });
+
+  it('describes an oversized turntable disc and uniformly dense cells', () => {
+    const geometry = getFlatDiscGeometry(126);
+    expect(geometry.radius).toBe(126);
+    expect(geometry.diameter).toBe(252);
+    expect(geometry.horizontalOverscan).toBeGreaterThanOrEqual(1.35);
+    expect(geometry.skyFraction).toBeCloseTo(0.3);
+
+    const frames = createFlatDiscFrames(40, 126);
+    const first = getFlatDiscCellDimensions(frames[0], 40, 126);
+    const center = getFlatDiscCellDimensions(frames[820], 40, 126);
+    const dense = getFlatDiscCellDimensions(createFlatDiscFrames(80, 126)[3240], 80, 126);
+    expect(first).toEqual(center);
+    expect(dense.x).toBeCloseTo(first.x / 2, 12);
+    expect(dense.z).toBeCloseTo(first.z / 2, 12);
+  });
+
+  it('rejects invalid flat disc arguments', () => {
+    expect(() => createFlatDiscFrames(0, 126)).toThrow(RangeError);
+    expect(() => createFlatDiscFrames(20.5, 126)).toThrow(RangeError);
+    expect(() => createFlatDiscFrames(20, 0)).toThrow(RangeError);
+    expect(() => getFlatDiscGeometry(Number.NaN)).toThrow(RangeError);
+  });
 });
 
 describe('spherical terrain sampling', () => {
